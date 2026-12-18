@@ -102,6 +102,44 @@ export interface OriginInfo {
   waiting: number
 }
 
+export interface AppRow {
+  key: string
+  origin: string
+  app: string
+  changes: number
+  last_kind: string
+  last_at: string | null
+  releases: number
+  last_release: { id: number; tag: string; version: string; state: string; updated_at: string } | null
+}
+
+export interface Source {
+  image: string
+  repo: string | null
+  via: 'sources.yaml' | 'oci-label' | 'heuristic' | 'none'
+  tag_pattern?: string
+  detail: string
+}
+
+export interface Component {
+  service: string
+  image: string
+  before: string | null
+  after: string | null
+  moved: boolean
+  infra: boolean
+  own: boolean
+}
+
+export interface AppDetail {
+  key: string
+  origin: string
+  app: string
+  releases: { id: number; tag: string; version: string; old_version: string | null; kind: string; state: string; reason: string | null; url: string | null; created_at: string }[]
+  changes: (Omit<Change, 'app'> & { commit_id: number; sha: string; message: string; committed_at: string | null })[]
+  facts: { release_id: number; created_at: string; components: Component[]; sources: Source[]; missing: string[] } | null
+}
+
 const qs = (o: Record<string, string | number | undefined>) => {
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== '') p.set(k, String(v))
@@ -115,5 +153,10 @@ export const api = {
   poll: (id: string) => request<{ added: number; note: string }>(`/api/v1/origins/${encodeURIComponent(id)}/poll`, { method: 'POST' }),
   commits: (q: { origin?: string; app?: string; only?: string; before?: number; limit?: number }) => request<Commit[]>(`/api/v1/commits${qs(q)}`),
   commit: (id: number) => request<Commit>(`/api/v1/commits/${id}`),
+  apps: (search?: string) => request<AppRow[]>(`/api/v1/apps${qs({ search })}`),
+  app: (key: string) => request<AppDetail>(`/api/v1/apps/${encodeURIComponent(key)}`),
+  sources: () => request<{ text: string; resolved: (Source & { checked_at: string })[] }>('/api/v1/sources'),
+  saveSources: (text: string) => request<{ ok: true; entries: number }>('/api/v1/sources', { method: 'PUT', json: { text } }),
+  resolveSource: (image: string) => request<Source>('/api/v1/sources/resolve', { method: 'POST', json: { image } }),
   runCommit: (origin: string, sha: string, rerun = false) => request<{ commit_id: number; note: string }>('/api/v1/commits/run', { method: 'POST', json: { origin, sha, rerun } }),
 }

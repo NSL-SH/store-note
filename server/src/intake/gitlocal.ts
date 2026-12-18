@@ -9,8 +9,8 @@ const run = promisify(execFile)
  * 300-commit replay costs ~1 000 API calls, past the unauthenticated limit. Tags come from
  * `git ls-remote` on the clone's remote, so "already released" matches what GitHub has.
  */
-export class LocalGit implements Pick<GitHubClient, 'commit' | 'fileAt' | 'tagExists' | 'recentCommits' | 'compare' | 'headSha'> {
-  private remoteTags: Set<string> | null = null
+export class LocalGit implements Pick<GitHubClient, 'commit' | 'fileAt' | 'tagExists' | 'recentCommits' | 'compare' | 'headSha' | 'matchingTags' | 'commitsForPath' | 'repoExists'> {
+  private remoteTags: Map<string, string> | null = null
 
   constructor(readonly dir: string) {}
 
@@ -50,12 +50,41 @@ export class LocalGit implements Pick<GitHubClient, 'commit' | 'fileAt' | 'tagEx
     }
   }
 
-  async tagExists(_repo: string, tag: string): Promise<boolean> {
+  private async tagMap(): Promise<Map<string, string>> {
     if (!this.remoteTags) {
       const out = await this.git(['ls-remote', '--tags', '--refs', 'origin'])
-      this.remoteTags = new Set(out.split('\n').map((l) => l.split('\trefs/tags/')[1]).filter((t): t is string => !!t))
+      this.remoteTags = new Map(
+        out
+          .split('\n')
+          .map((l) => l.split('\trefs/tags/'))
+          .filter((p): p is [string, string] => p.length === 2)
+          .map(([sha, tag]) => [tag, sha]),
+      )
     }
-    return this.remoteTags.has(tag)
+    return this.remoteTags
+  }
+
+  async tagExists(_repo: string, tag: string): Promise<boolean> {
+    return (await this.tagMap()).has(tag)
+  }
+
+  async matchingTags(_repo: string, prefix: string): Promise<{ tag: string; sha: string }[]> {
+    return [...(await this.tagMap())].filter(([t]) => t.startsWith(prefix)).map(([tag, sha]) => ({ tag, sha }))
+  }
+
+  async commitsForPath(_repo: string, path: string, ref: string, n = 30): Promise<GhCommit[]> {
+    const shas = (await this.git(['log', '--format=%H', '-n', String(n), ref, '--', path])).split('\n').filter(Boolean)
+    return Promise.all(shas.map((s) => this.commit('', s)))
+  }
+
+  /** Whether github.com/<repo> exists, by git rather than the API (no quota, no credential prompt). */
+  async repoExists(repo: string): Promise<boolean> {
+    try {
+      await run('git', ['-c', 'credential.helper=', 'ls-remote', '--exit-code', `https://github.com/${repo}.git`, 'HEAD'], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }, timeout: 20_000 })
+      return true
+    } catch {
+      return false
+    }
   }
 
   async recentCommits(_repo: string, ref: string, n: number): Promise<GhCommit[]> {

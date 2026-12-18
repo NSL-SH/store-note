@@ -5,3 +5,4 @@ data/
 *.tsbuildinfo
 .env
 deploy/dev/.env
+deploy/dev/.env.preview

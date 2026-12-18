@@ -136,6 +136,17 @@ export class GitHubClient {
     return batch.map((t) => t.name)
   }
 
+  /** Tags starting with `prefix`, with the commit each points at (lightweight tags, as releases make). */
+  async matchingTags(repo: string, prefix: string): Promise<{ tag: string; sha: string }[]> {
+    const refs = await ghGet<{ ref: string; object: { sha: string; type: string } }[]>(this.http, `/repos/${repo}/git/matching-refs/tags/${encodeURIComponent(prefix)}`)
+    return refs.map((r) => ({ tag: r.ref.replace(/^refs\/tags\//, ''), sha: r.object.sha }))
+  }
+
+  /** Commits on `ref` that touched `path`, newest first. */
+  async commitsForPath(repo: string, path: string, ref: string, n = 30): Promise<GhCommit[]> {
+    return ghGet<GhCommit[]>(this.http, `/repos/${repo}/commits?sha=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}&per_page=${Math.min(n, 100)}`)
+  }
+
   async repoExists(repo: string): Promise<boolean> {
     try {
       await ghGet(this.http, `/repos/${repo}`)

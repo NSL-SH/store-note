@@ -5,6 +5,8 @@
  *
  *   npm run replay -- --origin yundera --last 300 [--data /tmp/replay] [--write N]
  *   npm run replay -- --origin yundera --since <sha>
+ *   … --sources                 resolve every relevant image's source, report per registry
+ *   … --gather immich-v1.2,…    build the facts of these releases (tags or ids) and print them
  *
  *   npm run replay -- --origin yundera --last 300 --clone ../YunderaAppStore   # no API quota
  *
@@ -25,6 +27,7 @@ import { recordCommits } from './intake/record.js'
 import { getOrigin, syncOrigins } from './origins/index.js'
 import { Pipeline } from './pipeline/index.js'
 import { Secrets } from './secrets.js'
+import { SourcesFile } from './gather/sources.js'
 import { LocalGit } from './intake/gitlocal.js'
 import { replayStages } from './replay-stages.js'
 
@@ -35,7 +38,8 @@ const { values } = parseArgs({
     since: { type: 'string' },
     data: { type: 'string' },
     write: { type: 'string' },
-    gather: { type: 'boolean', default: false },
+    gather: { type: 'string' },
+    sources: { type: 'boolean', default: false },
     clone: { type: 'string' },
   },
 })
@@ -48,6 +52,7 @@ async function main() {
   const config = new ConfigStore(join(dataDir, 'config.yaml'), env)
   config.update(['publish'], { armed: false })
   syncOrigins(db, config.current.origins)
+  SourcesFile.in(dataDir).ensure(env.seedDir)
   const token = env.seed.githubToken
   const api = new GitHubClient({ token: () => token })
   let github: GitHubClient = api
@@ -62,6 +67,9 @@ async function main() {
       recentCommits: local.recentCommits.bind(local),
       compare: local.compare.bind(local),
       headSha: local.headSha.bind(local),
+      matchingTags: local.matchingTags.bind(local),
+      commitsForPath: local.commitsForPath.bind(local),
+      repoExists: local.repoExists.bind(local),
     })
   }
   const app: App = { db, env, config, secrets: new Secrets(dataDir), github, kick: () => {}, pollNow: async () => ({ added: 0, note: '' }) }
@@ -89,7 +97,7 @@ async function main() {
   console.log(`\nnot released (${skipped.length}):`)
   for (const s of skipped) console.log(`  ${s.app.padEnd(24)} ${s.kind.padEnd(10)} ${s.reason}`)
 
-  await replayStages(app, { gather: values.gather || !!values.write, write: values.write ? Number(values.write) : 0 })
+  await replayStages(app, { sources: values.sources!, gather: values.gather ? values.gather.split(',') : [], write: values.write ? Number(values.write) : 0 })
   const rs = rateState()
   console.log(`\nGitHub rate: ${rs.remaining ?? '?'} of ${rs.limit ?? '?'} left`)
 }

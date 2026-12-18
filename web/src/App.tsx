@@ -16,6 +16,7 @@ export default function App() {
         <Route path="/" element={<Releases />} />
         <Route path="/commits" element={<Commits />} />
         <Route path="/apps" element={<Apps />} />
+        <Route path="/apps/:key" element={<Apps />} />
         <Route path="/protocol" element={<Protocol />} />
         <Route path="/chat" element={<Chat />} />
         <Route path="/status" element={<Status />} />

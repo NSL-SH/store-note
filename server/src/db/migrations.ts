@@ -163,4 +163,16 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX chat_thread ON chat_messages (thread_id, id);
   `,
+
+  // 1 — source resolutions (architecture §5.3), kept a week so a gather does not re-read every
+  // registry; sources.yaml entries are never cached, they are read on every resolve.
+  `
+  CREATE TABLE source_cache (
+    image TEXT PRIMARY KEY,
+    repo TEXT,
+    via TEXT NOT NULL,
+    detail TEXT,
+    checked_at TEXT NOT NULL
+  );
+  `,
 ]

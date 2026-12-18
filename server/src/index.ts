@@ -14,6 +14,7 @@ import { Secrets } from './secrets.js'
 import { GitHubClient } from './github/client.js'
 import { registerHooks } from './hooks/index.js'
 import { syncOrigins } from './origins/index.js'
+import { SourcesFile } from './gather/sources.js'
 import { Pipeline } from './pipeline/index.js'
 import { SETTING, getOrCreateSecret, getSetting, setSetting } from './settings.js'
 import { VERSION } from './version.js'
@@ -31,6 +32,7 @@ async function main() {
   if (env.seed.inferenceBearer && !getSetting(db, SETTING.inferenceBearer)) setSetting(db, SETTING.inferenceBearer, env.seed.inferenceBearer)
 
   syncOrigins(db, config.current.origins)
+  SourcesFile.in(env.dataDir).ensure(env.seedDir)
   const github = new GitHubClient({ token: () => secrets.githubToken() })
 
   let pipeline: Pipeline | undefined

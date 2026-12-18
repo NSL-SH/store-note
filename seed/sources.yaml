@@ -1,0 +1,32 @@
+# Store Note — where each image's changes are told.
+#
+# Key: an image repository as the compose writes it, without the tag: `nextcloud`,
+# `lscr.io/linuxserver/gimp`, `ghcr.io/immich-app/immich-server`. Value: the GitHub repository
+# whose releases describe that image, and optionally `tag_pattern`, a regex whose groups pull the
+# version out of its tags. An entry here wins over the image's OCI label and the heuristics.
+# Edit it on the Apps page (Sources); every resolution, and how it was reached, shows there too.
+#
+# Seeded with the Docker Hub images of the official store whose source the label and the
+# heuristics miss (replay of 2026-12-18).
+
+nextcloud:
+  repo: nextcloud/server
+couchdb:
+  repo: apache/couchdb
+portainer/portainer-ce:
+  repo: portainer/portainer
+1dev/server:
+  repo: theonedev/onedev
+clickhouse/clickhouse-server:
+  repo: ClickHouse/ClickHouse
+germannewsmaker/myspeed:
+  repo: gnmyt/myspeed
+ghcr.io/danvergara/morphos-server:
+  repo: danvergara/morphos
+msdeluise/plant-it-server:
+  repo: MDeLuise/plant-it
+nephatrine/write-freely:
+  repo: writefreely/writefreely
+  note: the image repackages WriteFreely; its releases are upstream's
+pepperlabs/peppermint:
+  repo: Peppermint-Lab/peppermint
