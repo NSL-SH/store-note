@@ -1,0 +1,33 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, monospace;
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  @apply bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 antialiased;
+}
+
+.prose-sn {
+  @apply text-sm leading-relaxed;
+}
+.prose-sn h1 { @apply text-lg font-semibold mt-4 mb-2; }
+.prose-sn h2 { @apply text-base font-semibold mt-4 mb-2; }
+.prose-sn h3 { @apply text-sm font-semibold mt-3 mb-1; }
+.prose-sn p { @apply my-2; }
+.prose-sn ul { @apply list-disc pl-5 my-2 space-y-1; }
+.prose-sn ol { @apply list-decimal pl-5 my-2 space-y-1; }
+.prose-sn code { @apply font-mono text-[0.85em] bg-stone-100 dark:bg-stone-800 px-1 py-0.5 rounded; }
+.prose-sn pre { @apply bg-stone-100 dark:bg-stone-900 p-3 rounded-lg overflow-x-auto my-2 text-xs; }
+.prose-sn pre code { @apply bg-transparent p-0; }
+.prose-sn a { @apply text-indigo-700 dark:text-indigo-400 underline; }
+.prose-sn table { @apply text-xs my-2; }
+.prose-sn td, .prose-sn th { @apply border border-stone-200 dark:border-stone-700 px-2 py-1; }
+.prose-sn blockquote { @apply border-l-2 border-stone-300 pl-3 text-stone-600 dark:text-stone-400; }
+.prose-sn table { @apply border-collapse; }
+.prose-sn hr { @apply my-4 border-stone-200 dark:border-stone-800; }

@@ -1,0 +1,22 @@
+import type { FastifyInstance } from 'fastify'
+import type { App } from '../context.js'
+import { VERSION } from '../version.js'
+import { health } from './status.js'
+
+/** REST for the SPA, under /api/v1 (gate-guarded in deployment). Routes join as milestones land. */
+export function registerApi(f: FastifyInstance, app: App): void {
+  f.get('/healthz', async () => ({ ok: true, version: VERSION }))
+
+  f.get('/api/v1/overview', async () => {
+    const h = health(app.db)
+    const count = (sql: string) => (app.db.prepare(sql).get() as { n: number }).n
+    return {
+      version: VERSION,
+      armed: app.config.current.publish.armed,
+      alerts: h.alerts,
+      needs_attention: h.needs_attention,
+      ready: count("SELECT COUNT(*) AS n FROM releases WHERE state = 'ready'"),
+      queued: count("SELECT COUNT(*) AS n FROM releases WHERE state IN ('pending', 'retry', 'gathering', 'writing', 'checking')"),
+    }
+  })
+}

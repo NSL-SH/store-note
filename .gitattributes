@@ -1,0 +1,4 @@
+# The seed protocol is matched by sha256 against seed/protocol/history.json (server/src/protocol):
+# a CRLF checkout would change its hash, so it keeps LF on every platform.
+seed/** text eol=lf
+test/fixtures/** text eol=lf

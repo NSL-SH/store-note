@@ -1,0 +1,42 @@
+# Store Note.
+#
+# Debian slim, not Alpine: better-sqlite3 ships glibc prebuilds for amd64 and arm64, so the image
+# needs no node-gyp toolchain. Nothing else is installed: Store Note talks to GitHub over HTTPS only.
+# Base image pinned to an exact tag plus its multi-arch index digest so every build of a commit starts
+# from the same Node and Debian; bump both stages together, on purpose.
+FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY web/package.json web/
+RUN npm ci --no-audit --no-fund
+COPY server/ server/
+COPY web/ web/
+RUN npm run build --workspace web && npm run build --workspace server
+# npm hoists what it can to the root node_modules, but a workspace dependency whose version clashes
+# with one at the root stays in server/node_modules (since 0.14.0, @fastify/static 10). Both are copied;
+# the directory is created so the copy works when nothing is nested.
+RUN npm prune --omit=dev && mkdir -p server/node_modules
+
+FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runtime
+ENV NODE_ENV=production \
+    STORE_NOTE_DATA_DIR=/DATA \
+    STORE_NOTE_PORT=8080 \
+    STORE_NOTE_HOST=0.0.0.0
+WORKDIR /app
+COPY --from=build /app/node_modules        ./node_modules
+COPY --from=build /app/server/node_modules ./server/node_modules
+COPY --from=build /app/package.json        ./package.json
+COPY --from=build /app/server/package.json ./server/package.json
+COPY --from=build /app/server/dist         ./server/dist
+COPY --from=build /app/server/public       ./server/public
+# The seed protocol, copied onto the volume on first boot and upgraded while unedited (architecture §6).
+COPY seed/ ./seed/
+RUN mkdir -p /DATA && chown -R node:node /DATA /app
+USER node
+VOLUME ["/DATA"]
+EXPOSE 8080
+# Liveness only: an unreachable agent or GitHub is a legitimate, reported state.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.STORE_NOTE_PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "server/dist/index.js"]

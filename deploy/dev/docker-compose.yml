@@ -1,0 +1,60 @@
+# Local stack: Store Note against a claude-code agent reached through a Beacon.
+#
+#   docker compose -f deploy/dev/docker-compose.yml up -d --build                # Store Note only
+#   docker compose -f deploy/dev/docker-compose.yml --profile mcp up -d          # + beaconify on mcp-net
+#
+# UI and API: http://localhost:8090. Secrets go in deploy/dev/.env (gitignored):
+#   STORE_NOTE_GITHUB_TOKEN=...            reads (and writes on the sandbox origin)
+#   STORE_NOTE_INFERENCE_URL=...           a Beacon /mcp URL; unset = the fake driver
+name: store-note-dev
+
+services:
+  store-note:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    image: store-note:dev
+    container_name: store-note-dev
+    hostname: store-note
+    restart: unless-stopped
+    ports:
+      - "8090:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Seeds config.yaml on first boot only; afterwards Settings is what runs.
+      STORE_NOTE_INFERENCE_DRIVER: ${STORE_NOTE_INFERENCE_DRIVER:-fake}
+      STORE_NOTE_INFERENCE_URL: ${STORE_NOTE_INFERENCE_URL:-http://host.docker.internal:3000/mcp/}
+      STORE_NOTE_INFERENCE_VIA: beacon
+      # How the agent reaches the session tools: a host-networked claude-code sees the published port.
+      STORE_NOTE_CALLBACK_URL: ${STORE_NOTE_CALLBACK_URL:-http://host.docker.internal:8090}
+      STORE_NOTE_ORIGINS: ${STORE_NOTE_ORIGINS:-yundera=Yundera/AppStore@main:Apps}
+      STORE_NOTE_ADMIN_MCP_TOKEN: ${STORE_NOTE_ADMIN_MCP_TOKEN:-dev-admin-token}
+    volumes:
+      - store-note-data:/DATA
+
+  mcp:
+    profiles: ["mcp"]
+    image: ghcr.io/worph/beaconify:1.0.3
+    container_name: store-note-dev-mcp
+    restart: unless-stopped
+    environment:
+      BEACONIFY_NAME: store-note
+      BEACONIFY_DESCRIPTION: "Store Note: release notes for the app store. Reads commits, releases and notes; runs a commit, regenerates a note; cannot publish while disarmed, arm, unpublish or set the token."
+      BEACONIFY_UPSTREAM_URL: http://store-note:8080/mcp/admin
+      BEACONIFY_AUTH: "Bearer ${STORE_NOTE_ADMIN_MCP_TOKEN:-dev-admin-token}"
+    depends_on:
+      - store-note
+    networks:
+      - default
+      - mcp-net
+
+volumes:
+  store-note-data:
+
+networks:
+  mcp-net:
+    external: true
