@@ -1,0 +1,6 @@
+{
+  "note": "sha256 of every writer.md this image has shipped: a volume copy matching one of them was never edited and is upgraded at boot",
+  "sha256": [
+    "3d17433f4db05c04fe0156d9de4200176cf5ffdc7bbb324b43e4b5b0e8f67a50"
+  ]
+}

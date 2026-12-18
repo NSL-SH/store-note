@@ -8,11 +8,15 @@ import { loadEnv } from './env.js'
 import type { GitHubClient } from './github/client.js'
 import { syncOrigins } from './origins/index.js'
 import { Secrets } from './secrets.js'
+import { ProtocolStore } from './protocol/index.js'
+import { SessionRegistry } from './sessions/session.js'
+import { createFakeDriver } from './inference/fake.js'
+import type { Driver } from './inference/types.js'
 
 /** Test-only: an App over a temp volume and an in-memory database, with GitHub stubbed. */
-export function testApp(github: Partial<GitHubClient> = {}, envOverrides: Record<string, string> = {}): App & { dir: string } {
+export function testApp(github: Partial<GitHubClient> = {}, envOverrides: Record<string, string> = {}, driver: Driver = createFakeDriver()): App & { dir: string } {
   const dir = mkdtempSync(join(tmpdir(), 'store-note-'))
-  const env = loadEnv({ STORE_NOTE_DATA_DIR: dir, STORE_NOTE_SEED_DIR: join(process.cwd(), 'seed'), STORE_NOTE_ORIGINS: 'yundera=Yundera/AppStore@main:Apps', STORE_NOTE_INFERENCE_DRIVER: 'fake', ...envOverrides })
+  const env = loadEnv({ STORE_NOTE_DATA_DIR: dir, STORE_NOTE_SEED_DIR: join(process.cwd(), 'seed'), STORE_NOTE_CALLBACK_URL: 'http://store-note.test', STORE_NOTE_ORIGINS: 'yundera=Yundera/AppStore@main:Apps', STORE_NOTE_INFERENCE_DRIVER: 'fake', ...envOverrides })
   const db = openDb(':memory:')
   const config = new ConfigStore(join(dir, 'config.yaml'), env)
   syncOrigins(db, config.current.origins)
@@ -23,6 +27,13 @@ export function testApp(github: Partial<GitHubClient> = {}, envOverrides: Record
     config,
     secrets: new Secrets(dir),
     github: github as GitHubClient,
+    protocol: (() => {
+      const p = new ProtocolStore(dir, env.seedDir)
+      p.ensure()
+      return p
+    })(),
+    sessions: new SessionRegistry(),
+    driver: () => driver,
     kick: () => {},
     pollNow: async () => ({ added: 0, note: '' }),
   } as App & { dir: string }

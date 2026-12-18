@@ -16,6 +16,11 @@ import { registerHooks } from './hooks/index.js'
 import { syncOrigins } from './origins/index.js'
 import { SourcesFile } from './gather/sources.js'
 import { Pipeline } from './pipeline/index.js'
+import { ProtocolStore } from './protocol/index.js'
+import { SessionRegistry } from './sessions/session.js'
+import { driverFor } from './inference/index.js'
+import { WriterQueue } from './queue/index.js'
+import { registerWs } from './api/ws.js'
 import { SETTING, getOrCreateSecret, getSetting, setSetting } from './settings.js'
 import { VERSION } from './version.js'
 
@@ -34,18 +39,26 @@ async function main() {
   syncOrigins(db, config.current.origins)
   SourcesFile.in(env.dataDir).ensure(env.seedDir)
   const github = new GitHubClient({ token: () => secrets.githubToken() })
+  const protocol = new ProtocolStore(env.dataDir, env.seedDir)
+  const seeded = protocol.ensure()
 
   let pipeline: Pipeline | undefined
   const app: App = {
-    db, env, config, secrets, github,
+    db, env, config, secrets, github, protocol,
+    sessions: new SessionRegistry(),
+    driver: () => driverFor(config.current, db),
     kick: () => pipeline?.nudge(),
     pollNow: (id) => pipeline!.pollNow(id),
   }
   pipeline = new Pipeline(app)
+  const queue = new WriterQueue(app)
+  queue.recover()
+  pipeline.stages.push(queue.stage)
 
   const f = Fastify({ logger: { level: env.logLevel }, disableRequestLogging: true, bodyLimit: 5 * 1024 * 1024, trustProxy: true })
   registerGateGuard(f, env.gateHosts)
   registerHooks(f, app, (id) => app.pollNow(id))
+  registerWs(f, app)
   registerApi(f, app)
   registerStatus(f, db)
   if (existsSync(env.publicDir)) {
@@ -65,6 +78,7 @@ async function main() {
 
   await f.listen({ port: env.port, host: env.host })
   logEvent(db, { code: 'STARTED', message: `Store Note ${VERSION} started` })
+  if (seeded !== 'kept') logEvent(db, { code: 'PROTOCOL_SEEDED', message: `writer protocol ${seeded} from the image's seed` })
 
   const trimLog = () => {
     const n = trimEvents(db, config.current.intake.events_keep_days)

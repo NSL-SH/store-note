@@ -27,6 +27,9 @@ import { recordCommits } from './intake/record.js'
 import { getOrigin, syncOrigins } from './origins/index.js'
 import { Pipeline } from './pipeline/index.js'
 import { Secrets } from './secrets.js'
+import { ProtocolStore } from './protocol/index.js'
+import { SessionRegistry } from './sessions/session.js'
+import { driverFor } from './inference/index.js'
 import { SourcesFile } from './gather/sources.js'
 import { LocalGit } from './intake/gitlocal.js'
 import { replayStages } from './replay-stages.js'
@@ -72,7 +75,15 @@ async function main() {
       repoExists: local.repoExists.bind(local),
     })
   }
-  const app: App = { db, env, config, secrets: new Secrets(dataDir), github, kick: () => {}, pollNow: async () => ({ added: 0, note: '' }) }
+  const protocol = new ProtocolStore(dataDir, env.seedDir)
+  protocol.ensure()
+  const app: App = {
+    db, env, config, secrets: new Secrets(dataDir), github, protocol,
+    sessions: new SessionRegistry(),
+    driver: () => driverFor(config.current, db),
+    kick: () => {},
+    pollNow: async () => ({ added: 0, note: '' }),
+  }
   const origin = getOrigin(db, values.origin!)
   if (!origin) throw new Error(`no store "${values.origin}" (STORE_NOTE_ORIGINS)`)
 

@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import Releases from './pages/Releases'
+import Release from './pages/Release'
 import Commits from './pages/Commits'
 import Apps from './pages/Apps'
 import Protocol from './pages/Protocol'
@@ -14,6 +15,7 @@ export default function App() {
     <Layout>
       <Routes>
         <Route path="/" element={<Releases />} />
+        <Route path="/releases/:id" element={<Release />} />
         <Route path="/commits" element={<Commits />} />
         <Route path="/apps" element={<Apps />} />
         <Route path="/apps/:key" element={<Apps />} />
