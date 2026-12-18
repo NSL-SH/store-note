@@ -41,9 +41,9 @@ export function Badge({ children, tone = 'stone', title }: { children: ReactNode
 
 /** Release states (architecture §5.6) and change kinds (§5.2) to a colour. */
 export function stateTone(s: string): Tone {
-  if (['pending', 'retry', 'gathering', 'writing', 'checking', 'running', 'new'].includes(s)) return 'amber'
+  if (['pending', 'retry', 'gathering', 'writing', 'checking', 'running'].includes(s)) return 'amber'
   if (['needs-attention', 'error', 'failed'].includes(s)) return 'red'
-  if (['published', 'done', 'bump'].includes(s)) return 'green'
+  if (['published', 'done', 'bump', 'new'].includes(s)) return 'green'
   if (['ready'].includes(s)) return 'blue'
   if (['skipped', 'already-released', 'component', 'downgrade'].includes(s)) return 'violet'
   return 'stone'

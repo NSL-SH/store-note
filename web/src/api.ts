@@ -53,6 +53,67 @@ export interface Overview {
   queued: number
 }
 
+export interface ImageChange {
+  service: string
+  repository: string
+  registry: string
+  tag_before: string | null
+  tag_after: string | null
+}
+
+export interface Change {
+  id: number
+  app: string
+  kind: string
+  old_version: string | null
+  new_version: string | null
+  images: ImageChange[]
+  reason: string
+  release_id: number | null
+}
+
+export interface Commit {
+  id: number
+  origin: string
+  sha: string
+  parent: string | null
+  message: string
+  author: string
+  committed_at: string | null
+  files: string[] | null
+  via: string
+  state: 'new' | 'done' | 'error'
+  reason: string | null
+  seen_at: string
+  done_at: string | null
+  changes: Change[]
+}
+
+export interface OriginInfo {
+  id: string
+  repo: string
+  ref: string
+  apps_path: string
+  watermark_sha: string | null
+  last_poll_at: string | null
+  last_hook_at: string | null
+  last_error: string | null
+  commits: number
+  waiting: number
+}
+
+const qs = (o: Record<string, string | number | undefined>) => {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== '') p.set(k, String(v))
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+
 export const api = {
   overview: () => request<Overview>('/api/v1/overview'),
+  origins: () => request<OriginInfo[]>('/api/v1/origins'),
+  poll: (id: string) => request<{ added: number; note: string }>(`/api/v1/origins/${encodeURIComponent(id)}/poll`, { method: 'POST' }),
+  commits: (q: { origin?: string; app?: string; only?: string; before?: number; limit?: number }) => request<Commit[]>(`/api/v1/commits${qs(q)}`),
+  commit: (id: number) => request<Commit>(`/api/v1/commits/${id}`),
+  runCommit: (origin: string, sha: string, rerun = false) => request<{ commit_id: number; note: string }>('/api/v1/commits/run', { method: 'POST', json: { origin, sha, rerun } }),
 }

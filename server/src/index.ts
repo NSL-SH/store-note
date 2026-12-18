@@ -11,6 +11,10 @@ import { openDb } from './db/index.js'
 import { loadEnv } from './env.js'
 import { logEvent, trimEvents } from './events.js'
 import { Secrets } from './secrets.js'
+import { GitHubClient } from './github/client.js'
+import { registerHooks } from './hooks/index.js'
+import { syncOrigins } from './origins/index.js'
+import { Pipeline } from './pipeline/index.js'
 import { SETTING, getOrCreateSecret, getSetting, setSetting } from './settings.js'
 import { VERSION } from './version.js'
 
@@ -26,10 +30,20 @@ async function main() {
   getOrCreateSecret(db, SETTING.adminMcpToken, env.adminMcpToken)
   if (env.seed.inferenceBearer && !getSetting(db, SETTING.inferenceBearer)) setSetting(db, SETTING.inferenceBearer, env.seed.inferenceBearer)
 
-  const app: App = { db, env, config, secrets, kick: () => {} }
+  syncOrigins(db, config.current.origins)
+  const github = new GitHubClient({ token: () => secrets.githubToken() })
+
+  let pipeline: Pipeline | undefined
+  const app: App = {
+    db, env, config, secrets, github,
+    kick: () => pipeline?.nudge(),
+    pollNow: (id) => pipeline!.pollNow(id),
+  }
+  pipeline = new Pipeline(app)
 
   const f = Fastify({ logger: { level: env.logLevel }, disableRequestLogging: true, bodyLimit: 5 * 1024 * 1024, trustProxy: true })
   registerGateGuard(f, env.gateHosts)
+  registerHooks(f, app, (id) => app.pollNow(id))
   registerApi(f, app)
   registerStatus(f, db)
   if (existsSync(env.publicDir)) {
@@ -41,7 +55,10 @@ async function main() {
   }
 
   for (const sig of ['SIGTERM', 'SIGINT'] as const) {
-    process.on(sig, () => void f.close().then(() => process.exit(0)))
+    process.on(sig, () => {
+      pipeline?.stop()
+      void f.close().then(() => process.exit(0))
+    })
   }
 
   await f.listen({ port: env.port, host: env.host })
@@ -53,6 +70,7 @@ async function main() {
   }
   trimLog()
   setInterval(trimLog, 24 * 3600 * 1000).unref()
+  pipeline.start()
 }
 
 main().catch((err) => {

@@ -36,7 +36,7 @@ code comments, as in the siblings.
 | **app** | a directory `<apps_path>/<Name>/` holding a `docker-compose.yml`. Its **slug** is the lowercase directory name (`TelegramMCP` → `telegrammcp`), which is what the existing tags use. Identity: `<origin>~<Name>` (`yundera~MetaWatch`), Touchstone's subject key. |
 | **commit** | one commit on an origin's `ref`, as Store Note saw it: sha, parent, message, author, files, how it arrived (`hook`, `poll`, `manual`) and what came of it. Every commit seen gets a row and a reason, release or not (invariant 9). |
 | **change** | what one commit did to one app: its **kind** (`new`, `bump`, `component`, `metadata`, `removed`, `downgrade`), old and new app version, the images that moved. Derived by code (§5.2). |
-| **app version** | the version a release is about: `x-compose-app.version` when the compose has one (326 of 393 apps on 2026-12-18), otherwise the tag of the **main service**'s image (`x-compose-app.main`, then `x-casaos.main`, then the only service), normalised (leading `v` dropped). §5.2. |
+| **app version** | the version a release is about: `x-compose-app.version` when the compose has one (326 of 393 apps on 2026-12-18), otherwise the tag of the **main service**'s image (`x-compose-app.main`, then `x-casaos.main`, then the only service; a router or gate in front is passed over for the app behind it), normalised (leading `v` dropped). §5.2. |
 | **release** | one published (or publishable) note for one `(origin, app, version)`. Its **tag** is `<slug>-v<version>`; tag and release are one-to-one. States in §5.6. |
 | **revision** | one body of a release's note, by the LLM (`write`, `repair`, `regenerate`) or by a person (`edit`), with the protocol and facts it was written from. A release points at its current revision. |
 | **facts** | the deterministic input to a writing session: app metadata, versions, images in and out, upstream releases in the range, our own commit messages, the previous release. Stored as JSON with its sha256 (§5.3). |
@@ -163,7 +163,11 @@ commit.
 
 The **app version** is, in order: `x-compose-app.version`; the main service's image tag
 (`x-compose-app.main` → `x-casaos.main` → the only service → the service the main route points
-at); normalised by dropping a leading `v` and, for linuxserver-style tags, keeping the full tag
+at), except that a main service running infrastructure (a router such as `nginx`, the AppShield
+gate, a database or cache) is passed over for the service named after the app (`x-compose-app.id`,
+the main's name without `-router`), then the first non-infrastructure service: 97 store apps route
+through an nginx of their own and 210 put AppShield in front, and those tags are not the app's
+version. Normalised by dropping a leading `v` and, for linuxserver-style tags, keeping the full tag
 (`1.2.3-ls45` stays as is: it is what users see in Maison). A digest-only image has no version
 and makes the change `error` ("no version to release").
 

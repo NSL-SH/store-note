@@ -2,10 +2,13 @@ import type { FastifyInstance } from 'fastify'
 import type { App } from '../context.js'
 import { VERSION } from '../version.js'
 import { health } from './status.js'
+import { registerCommitRoutes } from './commits.js'
 
 /** REST for the SPA, under /api/v1 (gate-guarded in deployment). Routes join as milestones land. */
 export function registerApi(f: FastifyInstance, app: App): void {
   f.get('/healthz', async () => ({ ok: true, version: VERSION }))
+
+  registerCommitRoutes(f, app)
 
   f.get('/api/v1/overview', async () => {
     const h = health(app.db)
