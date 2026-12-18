@@ -18,6 +18,7 @@ export default function Settings() {
         <Stores origins={c.origins} />
         <Agent c={c} bearer={s.data.inference_bearer} />
         <Limits c={c} />
+        <AdminMcp c={c} masked={s.data.admin_mcp_token} />
       </div>
     </>
   )
@@ -278,6 +279,36 @@ function Limits({ c }: { c: Config }) {
         </Button>
         <Saved m={save} />
       </div>
+    </Card>
+  )
+}
+
+function AdminMcp({ c, masked }: { c: Config; masked: string | null }) {
+  const [token, setToken] = useState<string | null>(null)
+  const reveal = useMutation({ mutationFn: api.mcpToken, onSuccess: (d) => setToken(d.token) })
+  const rotate = useMutation({ mutationFn: api.rotateMcpToken, onSuccess: (d) => setToken(d.token) })
+  const save = useSave((v: Record<string, unknown>) => api.patchSettings('admin_mcp', v))
+  return (
+    <Card title="Admin MCP">
+      <p className="mb-2 text-sm text-stone-600 dark:text-stone-400">
+        The admin tools at <code>/mcp/admin</code>, behind this bearer, for beaconify. They read releases and commits, run a commit, regenerate or skip a release and edit the protocol; they cannot arm, publish, unpublish or touch the token.
+      </p>
+      <div className="flex flex-wrap items-center gap-4 text-sm">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={c.admin_mcp.enabled} onChange={(e) => save.mutate({ enabled: e.target.checked })} /> enabled
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={c.admin_mcp.read_only} onChange={(e) => save.mutate({ read_only: e.target.checked })} /> read tools only
+        </label>
+      </div>
+      <p className="mt-2 font-mono text-sm break-all">{token ?? masked ?? 'no token'}</p>
+      <div className="mt-2 flex gap-2">
+        <Button onClick={() => reveal.mutate()}>Reveal</Button>
+        <Button variant="ghost" onClick={() => rotate.mutate()}>
+          Rotate
+        </Button>
+      </div>
+      <Saved m={save} />
     </Card>
   )
 }

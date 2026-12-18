@@ -8,7 +8,7 @@ import { InferenceError, type InferenceFailure } from './types.js'
  */
 export type FakeScript = (req: SessionRequest) => Promise<string | void>
 
-export function createFakeDriver(opts: { script?: FakeScript; fail?: InferenceFailure; probe?: boolean } = {}): Driver {
+export function createFakeDriver(opts: { script?: FakeScript; fail?: InferenceFailure; probe?: boolean; answers?: (prompt: string) => string | undefined } = {}): Driver {
   return {
     name: 'fake',
     mode: 'tool-calling',
@@ -46,8 +46,10 @@ export function createFakeDriver(opts: { script?: FakeScript; fail?: InferenceFa
       await req.exec('finish', { body, warnings: ['written by the fake driver'] })
       return { text: 'done', usage: { wall_ms: Date.now() - started, tokens_in: 0, tokens_out: 0, turns: 1, models: ['fake'] } }
     },
-    async complete(_req: CompleteRequest): Promise<SessionResult> {
-      return { text: 'The fake driver answers no questions: set an inference URL in Settings to chat.', usage: { wall_ms: 0 } }
+    async complete(req: CompleteRequest): Promise<SessionResult> {
+      const scripted = opts.answers?.(req.prompt)
+      if (scripted !== undefined) return { text: scripted, usage: { wall_ms: 0 } }
+      return { text: '{"say": "The fake driver answers no questions: choose the claude-code driver in Settings to chat.", "call": null}', usage: { wall_ms: 0 } }
     },
     async probe() {
       return opts.probe === false ? { ok: false, detail: 'fake driver set to fail' } : { ok: true, detail: 'fake driver (no model): notes are placeholders' }

@@ -369,8 +369,9 @@ Files beside it: `config.yaml` (§9), `protocol/`, `sources.yaml`, `github-token
 
 ### 8.2 Chat
 
-Lamplighter's chat (`chat/`): a bounded turn loop over `tools/admin.ts`, threads in the database,
-`prompt.md` with a `{{CONTEXT}}` filled from `data/context.md`. It answers "why no release for
+Lamplighter's chat (`chat/`): a bounded turn loop (8 tool calls) over `tools/admin.ts`, one tool
+per round in JSON, threads in the database, the prompt rebuilt from the stored rows each round
+(`chat/prompt.md` says what Store Note is; there is no separate context file). It answers "why no release for
 X?", "what did we publish this week?", runs a commit, regenerates with an instruction, edits
 the protocol's prose. It cannot arm, publish while disarmed, unpublish, or set the token (invariant 11).
 
@@ -378,18 +379,22 @@ the protocol's prose. It cannot arm, publish while disarmed, unpublish, or set t
 
 The same registry at `POST /mcp/admin`, published to the box's Beacon by `beaconify`. Read:
 `list_releases`, `get_release`, `list_commits`, `get_commit`, `get_protocol`, `get_status`,
-`get_usage`. Act: `run_commit`, `regenerate_release`, `skip_release`, `edit_protocol`. Off unless
-`admin_mcp.enabled`; `admin_mcp.read_only` drops every tool marked `writes`; bearer token optional
-(Touchstone's switches).
+`get_usage`, `list_apps`, `get_app`, `list_events`. Act: `run_commit`, `regenerate_release`,
+`skip_release`, `edit_protocol`. Each tool carries Lamplighter's marks: `readOnly`, and `scope`
+(`both`, or `chat` for a tool that only the chat offers, behind a typed confirmation; none today).
+Off when `admin_mcp.enabled` is false (404); `admin_mcp.read_only` keeps only the `readOnly` tools.
+The bearer is required: generated at first boot, revealed and rotated in Settings.
 
 ### 8.4 Status, alerts and the probe
 
 Alerts are deduplicated conditions with a key, opened and closed by the code that sees the
 condition: `agent.auth`, `agent.unreachable`, `github.token`, `github.rate`, `intake.<origin>.stale`
-(no successful poll for 3 × `poll_min`), `intake.<origin>.hook-signature`, `intake.history-rewritten`,
-`release.needs-attention` (one per release). `GET /status/health` is open past AppShield and
-answers `200 {ok: true}` or `503 {alerts: <count>, needs_attention: <count>}`, never titles, for
-Uptime Kuma. `GET /healthz` is the container's liveness only.
+(no successful poll for 3 × `poll_min`), `intake.hook-signature`, `intake.history-rewritten`.
+A release in `needs-attention` is not an alert of its own: the probe counts those releases, and the
+Status page lists them. The agent is probed every 10 minutes and on *Probe now*; `github.rate` opens
+under 5 % of the API budget. `GET /status/health` is open past AppShield and answers `200 {ok: true}`
+or `503 {ok: false, alerts: <count>, needs_attention: <count>}`, never titles, for Uptime Kuma.
+`GET /healthz` is the container's liveness only.
 
 ---
 

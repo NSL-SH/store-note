@@ -162,12 +162,14 @@ export async function writeRelease(app: App, releaseId: number, opts: WriteOptio
     out = await runSession(app, rel, facts.facts, opts.kind, { instruction })
   } catch (err) {
     if (err instanceof InferenceError) {
-      if (err.kind === 'auth' || err.kind === 'missing') openAlert(app.db, 'agent.unreachable', 'The writer agent cannot be reached', err.message)
+      if (err.kind === 'auth') openAlert(app.db, 'agent.auth', 'The writer agent refused Store Note', `${err.message}. Check the bearer in Settings, or sign claude-code in again.`)
+      else if (err.kind === 'missing') openAlert(app.db, 'agent.unreachable', 'The writer agent cannot be reached', err.message)
       retryInfra(`agent ${err.kind}: ${err.message}`, infraStreak(app, rel.id))
     } else spend(`session failed: ${(err as Error).message}`)
     return getRelease(app.db, rel.id)!
   }
   closeAlert(app.db, 'agent.unreachable', 'a session ran')
+  closeAlert(app.db, 'agent.auth', 'a session ran')
   rel = getRelease(app.db, rel.id)!
 
   if (out.status === 'cannot') {

@@ -12,3 +12,34 @@ export function driverFor(config: Config, db: Db): Driver {
   const bearer = getSetting(db, SETTING.inferenceBearer) || undefined
   return createClaudeCodeDriver({ url: inf.url, tool: inf.tool, via: inf.via, bearer, workdir: inf.workdir || undefined })
 }
+
+/** The first balanced JSON object in a model's answer (Lamplighter's). */
+export function extractJson<T = unknown>(text: string): T | undefined {
+  for (let i = text.indexOf('{'); i !== -1; i = text.indexOf('{', i + 1)) {
+    let depth = 0
+    let inStr = false
+    let esc = false
+    for (let j = i; j < text.length; j++) {
+      const ch = text[j]
+      if (inStr) {
+        if (esc) esc = false
+        else if (ch === '\\') esc = true
+        else if (ch === '"') inStr = false
+        continue
+      }
+      if (ch === '"') inStr = true
+      else if (ch === '{') depth++
+      else if (ch === '}') {
+        depth--
+        if (depth === 0) {
+          try {
+            return JSON.parse(text.slice(i, j + 1)) as T
+          } catch {
+            break
+          }
+        }
+      }
+    }
+  }
+  return undefined
+}

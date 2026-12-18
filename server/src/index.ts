@@ -21,6 +21,8 @@ import { SessionRegistry } from './sessions/session.js'
 import { driverFor } from './inference/index.js'
 import { WriterQueue } from './queue/index.js'
 import { publishStage } from './publish/index.js'
+import { statusStage } from './status/index.js'
+import { registerMcp } from './mcp/index.js'
 import { registerWs } from './api/ws.js'
 import { SETTING, getOrCreateSecret, getSetting, setSetting } from './settings.js'
 import { VERSION } from './version.js'
@@ -54,18 +56,20 @@ async function main() {
   pipeline = new Pipeline(app)
   const queue = new WriterQueue(app)
   queue.recover()
-  pipeline.stages.push(queue.stage, publishStage)
+  pipeline.stages.push(queue.stage, publishStage, statusStage)
 
   const f = Fastify({ logger: { level: env.logLevel }, disableRequestLogging: true, bodyLimit: 5 * 1024 * 1024, trustProxy: true })
   registerGateGuard(f, env.gateHosts)
   registerHooks(f, app, (id) => app.pollNow(id))
   registerWs(f, app)
   registerApi(f, app)
+  registerMcp(f, app)
   registerStatus(f, db)
   if (existsSync(env.publicDir)) {
     await f.register(fastifyStatic, { root: env.publicDir, wildcard: false })
     f.setNotFoundHandler((req, reply) => {
-      if (/^\/(api|mcp|hooks|status)(\/|$)/.test(req.url)) return reply.code(404).send({ error: 'not found' })
+      // `/status` itself is the Status page; only what is under it (the probe) is API.
+      if (/^\/(api|mcp|hooks)(\/|$)|^\/status\//.test(req.url)) return reply.code(404).send({ error: 'not found' })
       return reply.sendFile('index.html')
     })
   }

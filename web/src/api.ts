@@ -26,7 +26,7 @@ export async function request<T>(url: string, init: RequestInit & { json?: unkno
 /** Relative time, for lists. */
 export function ago(iso: string | null | undefined): string {
   if (!iso) return '—'
-  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000)
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))
   if (s < 60) return `${s}s ago`
   if (s < 3600) return `${Math.round(s / 60)}m ago`
   if (s < 86400) return `${Math.round(s / 3600)}h ago`
@@ -265,6 +265,48 @@ export interface SettingsInfo {
   admin_mcp_token: string | null
 }
 
+export interface ChatMessage {
+  id: number
+  thread_id: string
+  role: 'user' | 'assistant' | 'tool'
+  content: string
+  tool: string | null
+  pending: string | null
+  at: string
+}
+
+export interface AlertRow {
+  id: number
+  key: string
+  title: string
+  detail: string | null
+  opened_at: string
+  updated_at: string
+  closed_at: string | null
+  resolution: string | null
+}
+
+export interface EventRow {
+  id: number
+  at: string
+  level: 'info' | 'warn' | 'error'
+  code: string
+  subject: string | null
+  message: string
+}
+
+export interface StatusReport {
+  agent: { driver: string; url: string | null; probe: { ok: boolean; detail: string; at: string } | null; live_sessions: number }
+  github: { token: boolean; rate: { remaining?: number; limit?: number; reset_at?: string; authenticated: boolean } }
+  publish: { armed: boolean }
+  stores: { id: string; repo: string; ref: string; watermark: string | null; last_poll_at: string | null; last_hook_at: string | null; last_error: string | null; poll_min: number }[]
+  queue: { states: Record<string, number>; commits_waiting: number }
+  attention: { id: number; app: string; version: string; tag: string; reason: string | null; updated_at: string }[]
+  alerts: AlertRow[]
+  recent_alerts: AlertRow[]
+  events: EventRow[]
+}
+
 const qs = (o: Record<string, string | number | undefined>) => {
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== '') p.set(k, String(v))
@@ -303,6 +345,15 @@ export const api = {
   publish: (id: number) => request<{ ok: boolean; error?: string; release: Release }>(`/api/v1/releases/${id}/publish`, { method: 'POST' }),
   publishAll: () => request<{ published: number; failed: { tag: string; error: string }[] }>('/api/v1/releases/publish-all', { method: 'POST' }),
   unpublish: (id: number, confirm: string) => request<Release>(`/api/v1/releases/${id}/unpublish`, { method: 'POST', json: { confirm } }),
+  chat: () => request<{ messages: ChatMessage[] }>('/api/v1/chat'),
+  sendChat: (text: string) => request<{ messages: ChatMessage[] }>('/api/v1/chat', { method: 'POST', json: { text } }),
+  confirmChat: (id: number, word: string) => request<{ messages: ChatMessage[] }>('/api/v1/chat/confirm', { method: 'POST', json: { id, word } }),
+  newChat: () => request('/api/v1/chat', { method: 'DELETE' }),
+  status: () => request<StatusReport>('/api/v1/status'),
+  probeNow: () => request<{ ok: boolean; detail: string; at: string }>('/api/v1/status/probe', { method: 'POST' }),
+  pollNow: (origin: string) => request<unknown>(`/api/v1/origins/${encodeURIComponent(origin)}/poll`, { method: 'POST' }),
+  mcpToken: () => request<{ token: string | null }>('/api/v1/settings/mcp-token'),
+  rotateMcpToken: () => request<{ token: string }>('/api/v1/settings/mcp-token/rotate', { method: 'POST' }),
   apps: (search?: string) => request<AppRow[]>(`/api/v1/apps${qs({ search })}`),
   app: (key: string) => request<AppDetail>(`/api/v1/apps/${encodeURIComponent(key)}`),
   sources: () => request<{ text: string; resolved: (Source & { checked_at: string })[] }>('/api/v1/sources'),
