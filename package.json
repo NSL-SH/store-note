@@ -1,6 +1,6 @@
 {
   "name": "store-note",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "description": "Release notes for an app store, written by an LLM, published by a deterministic service",
   "license": "UNLICENSED",

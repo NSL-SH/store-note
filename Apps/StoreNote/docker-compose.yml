@@ -1,0 +1,231 @@
+name: store-note
+
+# Bounded container logs: json-file never rotates on its own.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ── the app ───────────────────────────────────────────────────────────────────────────
+  # No route of its own: reachable from outside only through the AppShield gate below. On the
+  # shared network because it calls the box's Beacon (and through it the shared claude-code
+  # container), and because that agent calls back into its session tools.
+  store-note-backend:
+    image: ghcr.io/nsl-sh/store-note:0.1.0
+    container_name: store-note-backend
+    hostname: store-note-backend
+    restart: unless-stopped
+    user: $PUID:$PGID
+    expose:
+      - 8080
+    environment:
+      TZ: $TZ
+      STORE_NOTE_DATA_DIR: /DATA
+      STORE_NOTE_PORT: "8080"
+      # Seed config.yaml on first boot only; Settings changes them afterwards.
+      STORE_NOTE_ORIGINS: yundera=Yundera/AppStore@main:Apps
+      STORE_NOTE_INFERENCE_DRIVER: claude-code
+      STORE_NOTE_INFERENCE_URL: http://beacon-backend:9300/mcp
+      STORE_NOTE_INFERENCE_TOOL: claude-code__query_claude
+      STORE_NOTE_INFERENCE_VIA: beacon
+      # How the agent reaches the session tools: the backend by name on `pcs`, never the AppShield
+      # gate (an SSO redirect is not an API answer).
+      STORE_NOTE_CALLBACK_URL: http://store-note-backend:8080
+      # Bearer of the admin MCP endpoint, shared with the store-note-mcp sidecar.
+      STORE_NOTE_ADMIN_MCP_TOKEN: ${STORE_NOTE_ADMIN_MCP_TOKEN}
+      # The admin REST API (/api/v1) answers the AppShield gate below only: other containers on
+      # `pcs` (the claude-code agent among them) reach the session tools and the admin MCP alone.
+      STORE_NOTE_GATE_HOSTS: store-note
+    volumes:
+      - ${DATA_ROOT:-/DATA}/AppData/store-note/:/DATA
+    networks:
+      - pcs
+    cpu_shares: 60
+    logging: *logging
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  # ── the admin MCP, announced to this box's Beacon ─────────────────────────────────────
+  # Points at the backend directly, never at the gate. The bearer never travels in the
+  # announce manifest: Beacon calls the sidecar, the sidecar adds the header.
+  store-note-mcp:
+    image: ghcr.io/worph/beaconify:1.0.3
+    container_name: store-note-mcp
+    hostname: store-note-mcp
+    restart: unless-stopped
+    expose:
+      - 9099
+    environment:
+      TZ: $TZ
+      BEACONIFY_NAME: store-note
+      BEACONIFY_DESCRIPTION: "Store Note: release notes for the app store. Read releases, notes, commits (and why each made a release or not), apps, the writer protocol, status and usage; run a commit, regenerate or skip a release, edit the protocol. Cannot arm publishing, publish, unpublish or set the token."
+      BEACONIFY_UPSTREAM_URL: http://store-note-backend:8080/mcp/admin
+      BEACONIFY_AUTH: "Bearer ${STORE_NOTE_ADMIN_MCP_TOKEN}"
+    depends_on:
+      - store-note-backend
+    networks:
+      - pcs
+    cpu_shares: 30
+    logging: *logging
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+
+  # ── the only public surface ───────────────────────────────────────────────────────────
+  store-note:
+    image: ghcr.io/nsl-sh/appshield:5.1.1
+    # The gate's hostname is its APP_NAME (cookie name, assertion audience), and its container
+    # name is where the provider POSTs back-channel logout: both the app id.
+    container_name: store-note
+    hostname: store-note
+    restart: unless-stopped
+    user: 0:0
+    expose:
+      - 80
+    environment:
+      TZ: $TZ
+      BACKEND_HOST: "store-note-backend"
+      BACKEND_PORT: "8080"
+      LISTEN_PORT: "80"
+      # SSO: a client of this app's own, which Maison registers at the box's provider from
+      # x-compose-app.oidc below and writes into the app's .env. Where the box has no SSO they are
+      # empty and the gate protects the app with PASSWORD.
+      OIDC_ISSUER_URL: "${OIDC_ISSUER_URL:-}"
+      OIDC_CLIENT_ID: "${OIDC_CLIENT_ID:-}"
+      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET:-}"
+      OIDC_INTERNAL_ISSUER_URL: "${OIDC_INTERNAL_ISSUER_URL:-}"
+      OIDC_SCOPES: "openid,profile,email,groups"
+      # Break-glass login while SSO is unavailable; the only login without SSO.
+      PASSWORD: "${APPSHIELD_PASSWORD:-}"
+      PUBLIC_URL: "${APP_URLS:-}"
+      # Open without a login: /status/health (a probe for Uptime Kuma; counts only, no titles) and
+      # /hooks/github (GitHub's push webhook, checked by its HMAC signature).
+      ALLOWED_PATHS: "status,hooks"
+    volumes:
+      # The gate's own state (sessions.json): without it every restart signs everyone out.
+      - ${DATA_ROOT:-/DATA}/AppData/store-note/gate:/data
+    depends_on:
+      - store-note-backend
+    networks:
+      - pcs
+    cpu_shares: 60
+    logging: *logging
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+networks:
+  pcs:
+    name: ${APP_NET:-pcs}
+    external: true
+
+x-compose-app:
+  schema_version: 2
+  oidc:
+    callbacks: [/AppShield/sso/callback]
+    post_logout: [/AppShield/logged-out]
+    backchannel_logout: /AppShield/sso/backchannel-logout
+    scopes: [openid, profile, email, groups]
+  credentials:
+    - label:
+        en_us: App password
+      username: admin
+      password: ${APPSHIELD_PASSWORD}
+      note:
+        en_us: Signs in when single sign-on is unavailable. Day to day, use single sign-on.
+      prompt: false
+      change:
+        apply: env
+  id: store-note
+  version: "0.1.0"
+  routes:
+    - { service: store-note, name: store-note, upstream-port: 80 }
+  title:
+    en_us: Store Note
+  tagline:
+    en_us: An LLM that writes the release notes of your app store
+  description:
+    en_us: |
+      **Store Note watches an app store's repository and writes a release note for every new app and every version bump.**
+
+      For each commit it decides, per app, whether there is a release: a new app or a new version is one; a component-only, metadata or removal change is not, and is carried into the next note. It gathers the facts itself (the store's metadata, the images before and after, the upstream release notes between the two versions), has an LLM write the note from them, checks the note, and publishes it as a GitHub Release tagged `<app>-v<version>` on the store repository.
+
+      - Every commit is listed with what Store Note decided for each app and why
+      - Publishing is off until you arm it; until then notes wait for your Publish
+      - Edit, regenerate with an instruction, skip, or unpublish any note; every revision is kept
+      - An administrator chat, and an admin MCP so other assistants can read and steer it
+      - The writer is Claude Code over MCP through this box's Beacon
+  developer: Worph
+  category: Developer
+  icon: icon.png
+  screenshots:
+    - screenshot-1.png
+  architectures:
+    - amd64
+    - arm64
+  audience: technical
+  tips:
+    en_us: |
+      Store Note needs Claude Code's `query_claude` through this box's **Beacon** (the Claude Code listing ships with MCP off: enable it on the box), then **Settings → Writer agent → Probe**.
+
+      1. **Settings → GitHub token**: a fine-grained token with **Contents: write** on the store repository, then **Check**.
+      2. **Settings → Push webhook**: add the URL and secret shown there to the store repository (event: push). Without it, Store Note polls every 10 minutes.
+      3. Read the first notes on **Releases**, adjust **Protocol** if needed, then **Settings → Publishing → Arm**.
+
+      Everything Store Note keeps lives in `AppData/store-note/`: `config.yaml`, `protocol/writer.md` (editable, with history), `sources.yaml` and `store-note.db`.
+  folders:
+    - path: /DATA/AppData/store-note
+      user: $PUID
+      group: $PGID
+  secrets:
+    APPSHIELD_PASSWORD: password:24
+    STORE_NOTE_ADMIN_MCP_TOKEN: hex:32
+
+x-casaos:
+  store_app_id: store-note
+  main: store-note
+  webui_port: 80
+  architectures:
+    - amd64
+    - arm64
+  author: Worph
+  developer: Worph
+  category: Developer
+  tags: ["developer", "ai", "git"]
+  icon: icon.png
+  screenshot_link:
+    - screenshot-1.png
+  title:
+    en_us: Store Note
+  tagline:
+    en_us: An LLM that writes the release notes of your app store
+  description:
+    en_us: |
+      **Store Note watches an app store's repository and writes a release note for every new app and every version bump.**
+
+      For each commit it decides, per app, whether there is a release: a new app or a new version is one; a component-only, metadata or removal change is not, and is carried into the next note. It gathers the facts itself (the store's metadata, the images before and after, the upstream release notes between the two versions), has an LLM write the note from them, checks the note, and publishes it as a GitHub Release tagged `<app>-v<version>` on the store repository.
+
+      - Every commit is listed with what Store Note decided for each app and why
+      - Publishing is off until you arm it; until then notes wait for your Publish
+      - Edit, regenerate with an instruction, skip, or unpublish any note; every revision is kept
+      - An administrator chat, and an admin MCP so other assistants can read and steer it
+      - The writer is Claude Code over MCP through this box's Beacon
+  tips:
+    before_install:
+      en_us: |
+        Store Note needs Claude Code's `query_claude` through this box's **Beacon** (the Claude Code listing ships with MCP off: enable it on the box), then **Settings → Writer agent → Probe**.
+
+        1. **Settings → GitHub token**: a fine-grained token with **Contents: write** on the store repository, then **Check**.
+        2. **Settings → Push webhook**: add the URL and secret shown there to the store repository (event: push). Without it, Store Note polls every 10 minutes.
+        3. Read the first notes on **Releases**, adjust **Protocol** if needed, then **Settings → Publishing → Arm**.
+
+        Everything Store Note keeps lives in `AppData/store-note/`: `config.yaml`, `protocol/writer.md` (editable, with history), `sources.yaml` and `store-note.db`.

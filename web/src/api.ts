@@ -259,7 +259,7 @@ export interface Config {
 export interface SettingsInfo {
   config: Config
   callback_url: string
-  webhook: { url: string; secret: string | null }
+  webhook: { path: string; secret: string | null }
   token: { set: boolean; masked: string | null }
   inference_bearer: string | null
   admin_mcp_token: string | null

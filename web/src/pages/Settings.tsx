@@ -14,7 +14,7 @@ export default function Settings() {
       <div className="grid gap-4 xl:grid-cols-2">
         <Publishing armed={c.publish.armed} makeLatest={c.publish.make_latest} />
         <Token info={s.data.token} />
-        <Webhook url={s.data.webhook.url} masked={s.data.webhook.secret} />
+        <Webhook masked={s.data.webhook.secret} />
         <Stores origins={c.origins} />
         <Agent c={c} bearer={s.data.inference_bearer} />
         <Limits c={c} />
@@ -123,7 +123,10 @@ function Token({ info }: { info: { set: boolean; masked: string | null } }) {
   )
 }
 
-function Webhook({ url, masked }: { url: string; masked: string | null }) {
+function Webhook({ masked }: { masked: string | null }) {
+  // This page is served at the app's public address (through the gate), which is where GitHub
+  // must deliver: the gate lets /hooks through without a login. The callback URL is internal.
+  const url = `${window.location.origin}/hooks/github`
   const [secret, setSecret] = useState<string | null>(null)
   const reveal = useMutation({ mutationFn: api.webhookSecret, onSuccess: (d) => setSecret(d.secret) })
   const rotate = useMutation({ mutationFn: api.rotateWebhookSecret, onSuccess: (d) => setSecret(d.secret) })
@@ -144,7 +147,6 @@ function Webhook({ url, masked }: { url: string; masked: string | null }) {
           Rotate
         </Button>
       </div>
-      <p className="mt-2 text-xs text-stone-500">The URL is the callback URL below plus /hooks/github: it must be the box's public address for GitHub to reach it.</p>
     </Card>
   )
 }

@@ -37,7 +37,7 @@ export function registerSettingsRoutes(f: FastifyInstance, app: App): void {
     return {
       config: c,
       callback_url: c.callback_url,
-      webhook: { url: `${c.callback_url.replace(/\/$/, '')}/hooks/github`, secret: masked(app.secrets.webhookSecret()) },
+      webhook: { path: '/hooks/github', secret: masked(app.secrets.webhookSecret()) },
       token: { set: !!app.secrets.githubToken(), masked: masked(app.secrets.githubToken()) },
       inference_bearer: masked(getSetting(app.db, SETTING.inferenceBearer)),
       admin_mcp_token: masked(getSetting(app.db, SETTING.adminMcpToken)),
