@@ -237,6 +237,34 @@ export interface ProtocolInfo {
   log: { at: string; sha256: string; by: string; why: string; previous: string | null }[]
 }
 
+export interface StoreOrigin {
+  id: string
+  repo: string
+  ref: string
+  apps_path: string
+}
+
+export interface Config {
+  callback_url: string
+  origins: StoreOrigin[]
+  intake: { poll_min: number; events_keep_days: number }
+  gather: { own_registries: string[]; upstream_chars: number }
+  inference: { driver: 'claude-code' | 'fake'; url: string; tool: string; via: 'beacon' | 'direct'; workdir: string }
+  writer: { timeout_s: number; concurrency: number; max_attempts: number; tick_s: number }
+  check: { min_chars: number; max_chars: number }
+  publish: { armed: boolean; make_latest: 'true' | 'false' | 'legacy' }
+  admin_mcp: { enabled: boolean; read_only: boolean }
+}
+
+export interface SettingsInfo {
+  config: Config
+  callback_url: string
+  webhook: { url: string; secret: string | null }
+  token: { set: boolean; masked: string | null }
+  inference_bearer: string | null
+  admin_mcp_token: string | null
+}
+
 const qs = (o: Record<string, string | number | undefined>) => {
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== '') p.set(k, String(v))
@@ -261,6 +289,20 @@ export const api = {
   protocolRevision: (sha: string) => request<{ text: string }>(`/api/v1/protocol/revisions/${sha}`),
   saveProtocol: (body: string, why: string) => request<{ sha256: string }>('/api/v1/protocol', { method: 'PUT', json: { body, why } }),
   restoreProtocol: (sha256: string) => request<{ sha256: string }>('/api/v1/protocol/restore', { method: 'POST', json: { sha256 } }),
+  settings: () => request<SettingsInfo>('/api/v1/settings'),
+  tokenCheck: () => request<{ set: boolean; login?: string | null; error?: string; stores?: { id: string; repo: string; can_push: boolean; error?: string }[] }>('/api/v1/settings/token/check'),
+  setToken: (token: string) => request<{ set: boolean }>('/api/v1/settings/token', { method: 'PUT', json: { token } }),
+  webhookSecret: () => request<{ secret: string }>('/api/v1/settings/webhook-secret'),
+  rotateWebhookSecret: () => request<{ secret: string }>('/api/v1/settings/webhook-secret/rotate', { method: 'POST' }),
+  setBearer: (bearer: string) => request<{ set: boolean }>('/api/v1/settings/inference-bearer', { method: 'PUT', json: { bearer } }),
+  probe: () => request<{ ok: boolean; detail: string }>('/api/v1/settings/probe', { method: 'POST' }),
+  setArmed: (armed: boolean) => request<{ armed: boolean; held: number }>('/api/v1/settings/armed', { method: 'PUT', json: { armed } }),
+  patchSettings: (section: string, patch: Record<string, unknown>) => request<Config>(`/api/v1/settings/${section}`, { method: 'PATCH', json: patch }),
+  setCallbackUrl: (url: string) => request<Config>('/api/v1/settings/callback-url', { method: 'PUT', json: { url } }),
+  setOrigins: (origins: StoreOrigin[]) => request<Config>('/api/v1/settings/origins', { method: 'PUT', json: origins }),
+  publish: (id: number) => request<{ ok: boolean; error?: string; release: Release }>(`/api/v1/releases/${id}/publish`, { method: 'POST' }),
+  publishAll: () => request<{ published: number; failed: { tag: string; error: string }[] }>('/api/v1/releases/publish-all', { method: 'POST' }),
+  unpublish: (id: number, confirm: string) => request<Release>(`/api/v1/releases/${id}/unpublish`, { method: 'POST', json: { confirm } }),
   apps: (search?: string) => request<AppRow[]>(`/api/v1/apps${qs({ search })}`),
   app: (key: string) => request<AppDetail>(`/api/v1/apps/${encodeURIComponent(key)}`),
   sources: () => request<{ text: string; resolved: (Source & { checked_at: string })[] }>('/api/v1/sources'),

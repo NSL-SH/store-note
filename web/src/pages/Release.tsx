@@ -90,7 +90,7 @@ export default function Release() {
 
 function Actions({ r, current }: { r: ReleaseDetail; current: Revision | null }) {
   const qc = useQueryClient()
-  const [mode, setMode] = useState<'' | 'regenerate' | 'edit' | 'skip'>('')
+  const [mode, setMode] = useState<'' | 'regenerate' | 'edit' | 'skip' | 'unpublish'>('')
   const [text, setText] = useState('')
   const done = () => {
     setMode('')
@@ -100,6 +100,8 @@ function Actions({ r, current }: { r: ReleaseDetail; current: Revision | null })
   const skip = useMutation({ mutationFn: () => api.skip(r.id, text), onSuccess: done })
   const edit = useMutation({ mutationFn: () => api.edit(r.id, text), onSuccess: (d) => (d.check.ok ? done() : void qc.invalidateQueries()) })
   const busy = IN_FLIGHT.includes(r.state)
+  const publish = useMutation({ mutationFn: () => api.publish(r.id), onSuccess: () => void qc.invalidateQueries() })
+  const unpub = useMutation({ mutationFn: () => api.unpublish(r.id, text.trim()), onSuccess: done })
   if (r.state === 'already-released') return null
   const open = (m: typeof mode) => {
     setMode(mode === m ? '' : m)
@@ -108,24 +110,41 @@ function Actions({ r, current }: { r: ReleaseDetail; current: Revision | null })
   return (
     <div className="mb-4">
       <div className="flex flex-wrap gap-2">
+        {r.state === 'ready' && current?.check?.ok !== false && (
+          <Button variant="primary" disabled={publish.isPending} onClick={() => publish.mutate()}>
+            {r.github_id ? 'Update on GitHub' : 'Publish'}
+          </Button>
+        )}
         <Button disabled={busy} onClick={() => open('regenerate')}>
           Regenerate
         </Button>
         <Button disabled={busy || !current} onClick={() => open('edit')}>
           Edit
         </Button>
-        {r.state !== 'skipped' && r.state !== 'published' && (
+        {r.state !== 'skipped' && r.state !== 'published' && !r.github_id && (
           <Button variant="ghost" disabled={busy} onClick={() => open('skip')}>
             Skip
           </Button>
         )}
+        {r.github_id && (
+          <Button variant="danger" disabled={busy} onClick={() => open('unpublish')}>
+            Unpublish…
+          </Button>
+        )}
       </div>
+      {publish.data && !publish.data.ok && <p className="mt-2 text-sm text-red-700">{publish.data.error}</p>}
+      {publish.error ? <ErrorNote error={publish.error} /> : null}
       {mode && (
         <Card className="mt-3">
           {mode === 'regenerate' && <p className="mb-2 text-sm text-stone-600 dark:text-stone-400">Gather fresh facts and write the note again. An instruction is added to the writer's prompt and kept with the release.</p>}
           {mode === 'skip' && <p className="mb-2 text-sm text-stone-600 dark:text-stone-400">No note will be written for this version. Say why; it is kept.</p>}
+          {mode === 'unpublish' && (
+            <p className="mb-2 text-sm text-red-800 dark:text-red-300">
+              Deletes the release <b>and its tag</b> on GitHub. The note stays here, ready and held until you publish it again. Type <code>{r.tag}</code> to confirm.
+            </p>
+          )}
           <textarea
-            className={`${inputCls} ${mode === 'edit' ? 'h-96 font-mono text-xs' : 'h-24'}`}
+            className={`${inputCls} ${mode === 'edit' ? 'h-96 font-mono text-xs' : mode === 'unpublish' ? 'h-10 font-mono' : 'h-24'}`}
             placeholder={mode === 'regenerate' ? 'Optional: e.g. "lead with the new mobile app"' : mode === 'skip' ? 'Why' : ''}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -133,10 +152,10 @@ function Actions({ r, current }: { r: ReleaseDetail; current: Revision | null })
           <div className="mt-2 flex gap-2">
             <Button
               variant="primary"
-              disabled={regen.isPending || skip.isPending || edit.isPending || (mode !== 'regenerate' && !text.trim())}
-              onClick={() => (mode === 'regenerate' ? regen.mutate() : mode === 'skip' ? skip.mutate() : edit.mutate())}
+              disabled={regen.isPending || skip.isPending || edit.isPending || unpub.isPending || (mode !== 'regenerate' && !text.trim()) || (mode === 'unpublish' && text.trim() !== r.tag)}
+              onClick={() => (mode === 'regenerate' ? regen.mutate() : mode === 'skip' ? skip.mutate() : mode === 'unpublish' ? unpub.mutate() : edit.mutate())}
             >
-              {mode === 'regenerate' ? 'Regenerate' : mode === 'skip' ? 'Skip this version' : 'Save revision'}
+              {mode === 'regenerate' ? 'Regenerate' : mode === 'skip' ? 'Skip this version' : mode === 'unpublish' ? 'Delete release and tag' : 'Save revision'}
             </Button>
             <Button variant="ghost" onClick={() => setMode('')}>
               Cancel
@@ -149,7 +168,7 @@ function Actions({ r, current }: { r: ReleaseDetail; current: Revision | null })
               ))}
             </ul>
           )}
-          {[regen.error, skip.error, edit.error].filter(Boolean).map((e, i) => (
+          {[regen.error, skip.error, edit.error, unpub.error].filter(Boolean).map((e, i) => (
             <ErrorNote key={i} error={e} />
           ))}
         </Card>

@@ -175,4 +175,10 @@ export const MIGRATIONS: string[] = [
     checked_at TEXT NOT NULL
   );
   `,
+
+  // 2 — publishing (architecture §5.6). `hold`: a ready release that must not publish by itself
+  // when armed — it was ready before arming, or a person unpublished it; *Publish* clears it.
+  `
+  ALTER TABLE releases ADD COLUMN hold INTEGER NOT NULL DEFAULT 0;
+  `,
 ]

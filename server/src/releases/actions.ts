@@ -34,7 +34,7 @@ export function regenerate(app: App, id: number, instruction: string | null, by:
 export function skip(app: App, id: number, reason: string, by: string): ReleaseRow {
   const r = must(app, id)
   if (IN_FLIGHT.has(r.state)) throw new ActionError(`${r.tag} is being written right now`)
-  if (r.state === 'published') throw new ActionError(`${r.tag} is published: unpublish it first`)
+  if (r.state === 'published' || r.github_id) throw new ActionError(`${r.tag} is published: unpublish it first`)
   if (!reason.trim()) throw new ActionError('a skip needs a reason')
   setState(app.db, id, 'skipped', `skipped by ${by}: ${reason.trim()}`, { next_try_at: null })
   logEvent(app.db, { code: 'RELEASE_SKIPPED', subject: `${r.origin}~${r.app}`, message: `${r.tag}: ${reason.trim()} (${by})` })
@@ -53,7 +53,8 @@ export function edit(app: App, id: number, body: string, by: string): { release:
   app.db
     .prepare('INSERT INTO revisions (release_id, n, body, by, protocol_sha, facts_sha, check_json, warnings_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, n, body, by, app.protocol.read().sha256, facts.sha256, JSON.stringify(check), '[]', now())
-  const next = r.state === 'published' ? 'published' : check.ok ? 'ready' : 'needs-attention'
+  // A published release's edit is ready again: the publish step updates it on GitHub (§5.6).
+  const next = check.ok ? 'ready' : 'needs-attention'
   setState(app.db, id, next, check.ok ? null : `edited note fails its check: ${check.problems.join('; ')}`, { current_rev: n })
   logEvent(app.db, { code: 'RELEASE_EDITED', subject: `${r.origin}~${r.app}`, message: `${r.tag}: revision ${n} by ${by}${check.ok ? '' : ' (fails its check)'}` })
   app.kick()

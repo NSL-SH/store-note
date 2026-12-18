@@ -22,6 +22,7 @@ export interface ReleaseRow {
   published_at: string | null
   current_rev: number | null
   instruction: string | null
+  hold: number
   created_at: string
   updated_at: string
 }
@@ -30,7 +31,7 @@ export function getRelease(db: Db, id: number): ReleaseRow | undefined {
   return db.prepare('SELECT * FROM releases WHERE id = ?').get(id) as ReleaseRow | undefined
 }
 
-export function setState(db: Db, id: number, state: ReleaseState, reason: string | null = null, extra: Partial<Pick<ReleaseRow, 'attempts' | 'next_try_at' | 'github_id' | 'url' | 'published_at' | 'current_rev' | 'instruction' | 'foreground'>> = {}): void {
+export function setState(db: Db, id: number, state: ReleaseState, reason: string | null = null, extra: Partial<Pick<ReleaseRow, 'attempts' | 'next_try_at' | 'github_id' | 'url' | 'published_at' | 'current_rev' | 'instruction' | 'foreground' | 'hold'>> = {}): void {
   const cols = Object.keys(extra)
   db.prepare(`UPDATE releases SET state = ?, reason = ?, updated_at = ?${cols.map((c) => `, ${c} = ?`).join('')} WHERE id = ?`).run(state, reason, now(), ...cols.map((c) => (extra as Record<string, unknown>)[c]), id)
 }

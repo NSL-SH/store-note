@@ -5,6 +5,7 @@ import { health } from './status.js'
 import { registerCommitRoutes } from './commits.js'
 import { registerAppRoutes } from './apps.js'
 import { registerReleaseRoutes } from './releases.js'
+import { registerSettingsRoutes } from './settings.js'
 
 /** REST for the SPA, under /api/v1 (gate-guarded in deployment). Routes join as milestones land. */
 export function registerApi(f: FastifyInstance, app: App): void {
@@ -12,6 +13,7 @@ export function registerApi(f: FastifyInstance, app: App): void {
 
   registerCommitRoutes(f, app)
   registerAppRoutes(f, app)
+  registerSettingsRoutes(f, app)
   registerReleaseRoutes(f, app)
 
   f.get('/api/v1/overview', async () => {
