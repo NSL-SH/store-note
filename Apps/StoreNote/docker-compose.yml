@@ -13,7 +13,7 @@ services:
   # shared network because it calls the box's Beacon (and through it the shared claude-code
   # container), and because that agent calls back into its session tools.
   store-note-backend:
-    image: ghcr.io/nsl-sh/store-note:0.1.1
+    image: ghcr.io/nsl-sh/store-note:0.2.0
     container_name: store-note-backend
     hostname: store-note-backend
     restart: unless-stopped
@@ -146,7 +146,7 @@ x-compose-app:
       change:
         apply: env
   id: store-note
-  version: "0.1.1"
+  version: "0.2.0"
   routes:
     - { service: store-note, name: store-note, upstream-port: 80 }
   title:
