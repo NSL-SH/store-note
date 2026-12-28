@@ -51,10 +51,15 @@ export async function createRelease(app: App, repo: string, rel: ReleaseRow, tit
       make_latest: app.config.current.publish.make_latest,
     })
   } catch (err) {
-    if (err instanceof GitHubError && err.status === 422 && JSON.stringify(err.body ?? '').includes('already_exists')) {
-      // Ours from an earlier try whose answer was lost? Then adopt it; anyone else's stays theirs.
-      const existing = await ghGet<GhReleaseOut>(http(app), `/repos/${repo}/releases/tags/${encodeURIComponent(rel.tag)}`).catch(() => null)
+    if (err instanceof GitHubError && err.status === 422) {
+      // A 422 has several wordings for "that tag is taken", so ask what is there. Ours from an earlier
+      // try whose answer was lost? Then adopt it; anyone else's stays theirs.
+      const existing = await ghGet<GhReleaseOut>(http(app), `/repos/${repo}/releases/tags/${encodeURIComponent(rel.tag)}`).catch((e: unknown) => {
+        if (e instanceof GitHubError && e.kind === 'notfound') return null
+        throw e
+      })
       if (existing && markerOf(existing.body)?.release === rel.id) return existing
+      if (!existing && !JSON.stringify(err.body ?? '').includes('already_exists')) throw err
       throw new AlreadyReleased(`${rel.tag} already exists on ${repo}`, existing ? { id: existing.id, html_url: existing.html_url } : null)
     }
     throw err

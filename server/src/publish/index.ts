@@ -18,10 +18,28 @@ import { backoffMs } from '../writer/index.js'
 
 export type PublishResult = { ok: true; release: ReleaseRow } | { ok: false; release: ReleaseRow; error: string }
 
+const tails = new WeakMap<App['db'], Promise<unknown>>()
+
+/**
+ * One write to GitHub at a time. A person's *Publish* and the armed stage can want the same release
+ * at the same moment, and GitHub does not refuse the second create reliably: two at once made two
+ * releases on one tag (0.1.0). Whoever comes second reads the state again and finds it published.
+ */
+function exclusive<T>(app: App, fn: () => Promise<T>): Promise<T> {
+  const run = (tails.get(app.db) ?? Promise.resolve()).then(fn)
+  tails.set(app.db, run.catch(() => undefined))
+  return run
+}
+
 /** Publish or update one ready release now. Never throws for GitHub's answers: the release records them. */
-export async function publishOne(app: App, id: number, by: string): Promise<PublishResult> {
+export function publishOne(app: App, id: number, by: string): Promise<PublishResult> {
+  return exclusive(app, () => publishLocked(app, id, by))
+}
+
+async function publishLocked(app: App, id: number, by: string): Promise<PublishResult> {
   const rel = getRelease(app.db, id)
   if (!rel) throw new ActionError(`no release #${id}`)
+  if (rel.state === 'published') return { ok: true, release: rel }
   if (rel.state !== 'ready') throw new ActionError(`${rel.tag} is ${rel.state}, not ready`)
   if (!rel.current_rev) throw new ActionError(`${rel.tag} has no note`)
   const origin = getOrigin(app.db, rel.origin)
@@ -35,7 +53,10 @@ export async function publishOne(app: App, id: number, by: string): Promise<Publ
   const title = (latestFacts(app, id)?.facts.release.title as string | undefined) ?? `${rel.app} v${rel.version}`
   try {
     const out = rel.github_id ? await updateRelease(app, origin.repo, rel, title, rev.body, rev.n) : await createRelease(app, origin.repo, rel, title, rev.body, rev.n)
-    setState(app.db, id, 'published', null, { github_id: out.id, url: out.html_url, published_at: rel.published_at ?? out.published_at ?? now(), hold: 0, next_try_at: null })
+    // Edited or regenerated while GitHub answered: keep that state, so the new note goes out next.
+    const live = getRelease(app.db, id)!
+    const same = live.state === 'ready' && live.current_rev === rev.n
+    setState(app.db, id, same ? 'published' : live.state, same ? null : live.reason, { github_id: out.id, url: out.html_url, published_at: rel.published_at ?? out.published_at ?? now(), hold: 0, next_try_at: null })
     closeAlert(app.db, 'github.token', 'a release was published')
     logEvent(app.db, { code: rel.github_id ? 'RELEASE_UPDATED' : 'RELEASE_PUBLISHED', subject: `${rel.origin}~${rel.app}`, message: `${rel.tag} r${rev.n} ${rel.github_id ? 'updated' : 'published'} on ${origin.repo} (${by})`, detail: { url: out.html_url } })
     return { ok: true, release: getRelease(app.db, id)! }
@@ -63,7 +84,15 @@ export async function publishStage(app: App): Promise<void> {
   const due = app.db
     .prepare("SELECT id FROM releases WHERE state = 'ready' AND hold = 0 AND current_rev IS NOT NULL AND (next_try_at IS NULL OR next_try_at <= ?) ORDER BY foreground DESC, id LIMIT 20")
     .all(new Date().toISOString()) as { id: number }[]
-  for (const { id } of due) await publishOne(app, id, 'auto (armed)')
+  for (const { id } of due) {
+    if (!app.config.current.publish.armed) return
+    try {
+      await publishOne(app, id, 'auto (armed)')
+    } catch (err) {
+      // Its state changed while it waited its turn (edited, skipped): not a reason to stop the others.
+      if (!(err instanceof ActionError)) throw err
+    }
+  }
 }
 
 /** A person's *Publish* (also while disarmed). */
@@ -96,7 +125,7 @@ export async function unpublish(app: App, id: number, by: string): Promise<Relea
   const origin = getOrigin(app.db, rel.origin)
   if (!origin) throw new ActionError(`store ${rel.origin} is not configured`)
   try {
-    await deleteRelease(app, origin.repo, rel)
+    await exclusive(app, () => deleteRelease(app, origin.repo, rel))
   } catch (err) {
     throw new ActionError((err as Error).message)
   }

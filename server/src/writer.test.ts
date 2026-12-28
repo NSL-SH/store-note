@@ -4,7 +4,8 @@ import Fastify from 'fastify'
 import { describe, expect, it } from 'vitest'
 import { registerWs } from './api/ws.js'
 import { checkBody } from './check/index.js'
-import { gather } from './gather/index.js'
+import { gather, matchBefore } from './gather/index.js'
+import { parseCompose } from './detect/compose.js'
 import { componentsTable } from './gather/render.js'
 import { createFakeDriver, type FakeScript } from './inference/fake.js'
 import type { GhCommit, GitHubClient } from './github/client.js'
@@ -57,6 +58,41 @@ describe('facts', () => {
     expect(componentsTable(facts)).toContain('`16.2`')
     expect(facts.sources).toEqual([expect.objectContaining({ repo: 'o/app', via: 'sources.yaml' })])
     expect(facts.upstream[0]!.releases.map((r) => r.tag)).toEqual(['v1.1.0'])
+  })
+})
+
+describe('matchBefore: which earlier service a component continues', () => {
+  const c = (services: Record<string, string>) => parseCompose('services:\n' + Object.entries(services).map(([s, i]) => `  ${s}:\n    image: ${i}\n`).join(''))
+  const pairs = (after: Record<string, string>, before: Record<string, string>) =>
+    Object.fromEntries([...matchBefore(c(after), c(before))].map(([s, b]) => [s, `${b.service} ${b.image.tag}`]))
+
+  it('a service name reused for another image is not its earlier version (Seafile)', () => {
+    expect(
+      pairs(
+        { seafile: 'seafileltd/seafile-mc:13.0.32', 'seafile-router': 'nginx:1.31.11-alpine' },
+        { seafile: 'caddy:2.9-alpine', 'seafile-app': 'seafileltd/seafile-mc:13.0.12' },
+      ),
+    ).toEqual({ seafile: 'seafile-app 13.0.12' })
+  })
+  it('a move to another registry keeps its earlier version', () => {
+    expect(pairs({ ts: 'ghcr.io/tailscale/tailscale:v2' }, { ts: 'tailscale/tailscale:v1' })).toEqual({ ts: 'ts v1' })
+  })
+  it('the same service wins over another one on the same image, and none is used twice', () => {
+    expect(pairs({ b: 'x/app:2', a: 'x/app:2', c: 'x/app:2' }, { a: 'x/app:1.0', b: 'x/app:1.1' })).toEqual({ a: 'a 1.0', b: 'b 1.1' })
+  })
+})
+
+describe('facts: a replaced service', () => {
+  it('lists the replaced image as removed and the renamed one with its real earlier tag', async () => {
+    const was = 'services:\n  demo:\n    image: caddy:2.9-alpine\n  demo-app:\n    image: x/app:1.0.0\n'
+    const is = 'services:\n  demo:\n    image: x/app:1.1.0\nx-compose-app:\n  id: demo\n  main: demo\n  version: 1.1.0\n'
+    const { app, id } = setup()
+    app.github.fileAt = async (_r, path, ref) => (path.endsWith('docker-compose.yml') ? (ref === 'c1' ? is : was) : null)
+    const { facts } = await gather(app, getRelease(app.db, id)!)
+    expect(facts.components.map((x) => [x.service, x.image, x.before, x.after])).toEqual([
+      ['demo', 'x/app', '1.0.0', '1.1.0'],
+      ['demo', 'caddy', '2.9-alpine', null],
+    ])
   })
 })
 

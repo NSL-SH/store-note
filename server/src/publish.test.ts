@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { markerOf } from './github/releases.js'
-import { publishNow, publishStage, setArmed, unpublish } from './publish/index.js'
+import { publishAllReady, publishNow, publishStage, setArmed, unpublish } from './publish/index.js'
 import { getRelease } from './releases/index.js'
 import { edit } from './releases/actions.js'
 import { testApp } from './testing.js'
 
 /** A store repository on a fake api.github.com: releases and tags, as the REST API answers. */
-function fakeGitHub(opts: { status?: number } = {}) {
+function fakeGitHub(opts: { status?: number; oddly422?: boolean } = {}) {
   const releases = new Map<number, { id: number; tag_name: string; name: string; body: string; html_url: string; published_at: string }>()
   const tags = new Set<string>()
   const calls: string[] = []
@@ -20,7 +20,11 @@ function fakeGitHub(opts: { status?: number } = {}) {
     const body = init?.body ? JSON.parse(String(init.body)) : null
     let m: RegExpExecArray | null
     if (method === 'POST' && /\/repos\/Yundera\/AppStore\/releases$/.test(url.pathname)) {
-      if (tags.has(body.tag_name)) return json({ message: 'Validation Failed', errors: [{ resource: 'Release', code: 'already_exists', field: 'tag_name' }] }, 422)
+      const taken = tags.has(body.tag_name)
+      // Like GitHub, two creates in flight together both pass the uniqueness check.
+      await new Promise((r) => setTimeout(r, 5))
+      if (taken && opts.oddly422) return json({ message: 'Validation Failed', errors: [{ resource: 'Release', code: 'custom', message: 'Published releases must have a valid tag' }] }, 422)
+      if (taken) return json({ message: 'Validation Failed', errors: [{ resource: 'Release', code: 'already_exists', field: 'tag_name' }] }, 422)
       const r = { id: next++, tag_name: body.tag_name, name: body.name, body: body.body, html_url: `https://github.com/Yundera/AppStore/releases/tag/${body.tag_name}`, published_at: '2026-12-18T00:00:00Z' }
       releases.set(r.id, r)
       tags.add(r.tag_name)
@@ -134,6 +138,41 @@ describe('publishing (§5.6)', () => {
     setArmed(app, true, 'test')
     await publishStage(app)
     expect(getRelease(app.db, id)!.state).toBe('ready')
+  })
+
+  it('Publish all while the armed stage runs: one release per tag (0.1.0 made two)', async () => {
+    const { app, gh, ready } = setup()
+    const ids = ['demo-v1.0.1', 'demo-v1.0.2', 'demo-v1.0.3'].map(ready)
+    setArmed(app, true, 'test')
+    const all = publishAllReady(app, 'test')
+    // Every release's hold is cleared as Publish all reaches it: let the stage in at each moment.
+    const stages = [publishStage(app), ...[4, 8, 12].map((ms) => new Promise((r) => setTimeout(r, ms)).then(() => publishStage(app)))]
+    app.db.prepare('UPDATE releases SET hold = 0').run()
+    stages.push(publishStage(app), publishStage(app))
+    expect(await all).toEqual({ published: 3, failed: [] })
+    await Promise.all(stages)
+    expect(gh.calls.filter((c) => c.startsWith('POST'))).toHaveLength(3)
+    expect(gh.releases.size).toBe(3)
+    for (const id of ids) expect(getRelease(app.db, id)!.state).toBe('published')
+  })
+
+  it('any 422 on a tag that is ours adopts the release', async () => {
+    const { app, gh, ready } = setup(fakeGitHub({ oddly422: true }))
+    const id = ready('demo-v1.2.0')
+    gh.tags.add('demo-v1.2.0')
+    gh.releases.set(7, { id: 7, tag_name: 'demo-v1.2.0', name: 'x', body: `note\n\n<!-- store-note release=${id} rev=1 -->`, html_url: 'https://github.com/x', published_at: '' })
+    expect((await publishNow(app, id, 'test')).ok).toBe(true)
+    expect(getRelease(app.db, id)).toMatchObject({ state: 'published', github_id: 7 })
+  })
+
+  it('a note regenerated while GitHub answers is not marked published', async () => {
+    const { app, ready } = setup()
+    const id = ready('demo-v1.1.0')
+    const going = publishNow(app, id, 'test')
+    await new Promise((r) => setTimeout(r, 1))
+    app.db.prepare("UPDATE releases SET state = 'pending' WHERE id = ?").run(id)
+    await going
+    expect(getRelease(app.db, id)).toMatchObject({ state: 'pending', github_id: 100 })
   })
 
   it('a refused token opens an alert and retries later, free', async () => {

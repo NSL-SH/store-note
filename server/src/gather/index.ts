@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { App } from '../context.js'
 import { now } from '../db/index.js'
-import { appVersion, compareVersions, imagesOf, isInfraImage, parseCompose, slugOf, versionService, type Compose } from '../detect/compose.js'
+import { appVersion, compareVersions, imagesOf, isInfraImage, parseCompose, slugOf, versionService, type Compose, type ServiceImage } from '../detect/compose.js'
 import { getOrigin } from '../origins/index.js'
 import type { ReleaseRow } from '../releases/index.js'
 import { imageKey, resolveSource, type Source } from './sources.js'
@@ -46,16 +46,42 @@ export interface Facts {
 }
 
 /**
+ * Which earlier service each current one continues. A service name alone proves nothing: Seafile's
+ * `seafile` was a router before it was the app, and its tag showed as the app's earlier version. So:
+ * the same service on the same image, then the same image under another service name (a rename),
+ * then the same service whose image kept its name but changed registry or owner. Each earlier
+ * service is used once; what is left was removed or replaced.
+ */
+export function matchBefore(after: Compose, before: Compose | null): Map<string, ServiceImage> {
+  const left = before ? imagesOf(before) : []
+  const out = new Map<string, ServiceImage>()
+  const name = (s: ServiceImage) => s.image.repository.split('/').pop()
+  const rules: ((a: ServiceImage, b: ServiceImage) => boolean)[] = [
+    (a, b) => a.service === b.service && imageKey(a.image) === imageKey(b.image),
+    (a, b) => imageKey(a.image) === imageKey(b.image),
+    (a, b) => a.service === b.service && name(a) === name(b),
+  ]
+  for (const same of rules) {
+    for (const a of imagesOf(after)) {
+      if (out.has(a.service)) continue
+      const i = left.findIndex((b) => same(a, b))
+      if (i >= 0) out.set(a.service, left.splice(i, 1)[0]!)
+    }
+  }
+  return out
+}
+
+/**
  * The images whose upstream matters for a release: the one the version is read from, and every
  * other non-infrastructure image that moved (for a new app: all of them).
  */
 export function relevantImages(after: Compose, before: Compose | null, kind: 'new' | 'bump') {
   const vsvc = versionService(after)
-  const prev = new Map((before ? imagesOf(before) : []).map((s) => [s.service, s.image.ref]))
+  const prev = matchBefore(after, before)
   return imagesOf(after).filter(({ service, image }) => {
     if (isInfraImage(image.repository)) return false
     if (service === vsvc) return true
-    return kind === 'new' || prev.get(service) !== image.ref
+    return kind === 'new' || prev.get(service)?.image.ref !== image.ref
   })
 }
 
@@ -152,9 +178,9 @@ export async function gather(app: App, rel: ReleaseRow): Promise<{ facts: Facts;
 
     const av = appVersion(after)
     const vsvc = versionService(after)
-    const beforeImgs = new Map((before ? imagesOf(before) : []).map((s) => [s.service, s.image]))
+    const matched = matchBefore(after, before)
     const components: Facts['components'] = imagesOf(after).map(({ service, image }) => {
-      const b = beforeImgs.get(service)
+      const b = matched.get(service)?.image
       return {
         service,
         image: imageKey(image),
@@ -165,8 +191,9 @@ export async function gather(app: App, rel: ReleaseRow): Promise<{ facts: Facts;
         own: isOwn(app, image.registry, image.repository),
       }
     })
-    for (const [service, b] of beforeImgs) {
-      if (!after.services[service]) components.push({ service, image: imageKey(b), before: b.tag ?? b.digest, after: null, moved: true, infra: isInfraImage(b.repository), own: isOwn(app, b.registry, b.repository) })
+    const continued = new Set([...matched.values()].map((s) => s.service))
+    for (const { service, image: b } of before ? imagesOf(before) : []) {
+      if (!continued.has(service)) components.push({ service, image: imageKey(b), before: b.tag ?? b.digest, after: null, moved: true, infra: isInfraImage(b.repository), own: isOwn(app, b.registry, b.repository) })
     }
 
     // Sources and upstream changes for the images that matter: the one the version is read
@@ -180,7 +207,7 @@ export async function gather(app: App, rel: ReleaseRow): Promise<{ facts: Facts;
     for (const { service, image } of relevant) {
       const comp = components.find((c) => c.service === service)!
       if (!image.tag) continue
-      const from = rel.kind === 'new' ? null : (comp.before ?? null)
+      const from = rel.kind === 'new' ? null : (comp.before ?? (service === vsvc ? rel.old_version : null))
       ranges.set(`${imageKey(image)} ${from} ${image.tag}`, { image, from, to: image.tag })
     }
     const seenSources = new Set<string>()

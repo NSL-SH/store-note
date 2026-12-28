@@ -246,6 +246,21 @@ Each ends with its verification; none needs the next to be useful.
 - **M6** (install on yunderalabs, webhook on `Yundera/AppStore`) is production and waits for the
   user's authorization.
 
+### 6.2 Fixed in 0.1.1
+
+Found on the first real publishing run (2026-12-28, 20 notes):
+
+- **Two releases on one tag.** *Publish all* and the armed stage took the same release at the same
+  moment, and GitHub accepted both creates (`navidrome-v0.66.0`). Writes to GitHub now go one at a
+  time, and whoever comes second reads the state again. Any `422` now looks up the tag before deciding.
+- **A wrong "Before" version.** Components were matched to the previous release by service name, so
+  Seafile's `seafile` (a caddy router before, the app now) showed caddy's `2.9-alpine`. `matchBefore`
+  follows the image: same service and image, then a renamed service, then a changed registry or owner.
+
+**Releasing is deploying where Maison's `auto_update` is on** (yunderalabs): the version in
+`Apps/StoreNote/docker-compose.yml` on `main` is installed there at 04:00. Bump the listing in its own
+commit, once the install is authorized.
+
 ## 7. Tests that guard the invariants
 
 The list below is the design; in 0.1.0 these live in `guards.test.ts` (invariants 1 and 11, by
