@@ -181,4 +181,28 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE releases ADD COLUMN hold INTEGER NOT NULL DEFAULT 0;
   `,
+
+  // 3 — the weekly article (architecture §5.9): one row per slot, its text kept as composed so a
+  // retry posts the same thing.
+  `
+  CREATE TABLE articles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slot TEXT NOT NULL UNIQUE,
+    since TEXT NOT NULL,
+    until TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    title TEXT,
+    excerpt TEXT,
+    markdown TEXT,
+    html TEXT,
+    release_ids TEXT NOT NULL,
+    state TEXT NOT NULL,
+    reason TEXT,
+    next_try_at TEXT,
+    ghost_id TEXT,
+    url TEXT,
+    created_at TEXT NOT NULL,
+    posted_at TEXT
+  );
+  `,
 ]

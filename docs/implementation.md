@@ -261,6 +261,12 @@ Found on the first real publishing run (2026-12-28, 20 notes):
 `Apps/StoreNote/docker-compose.yml` on `main` is installed there at 04:00. Bump the listing in its own
 commit, once the install is authorized.
 
+### 6.3 The weekly article (0.2.0)
+
+Checked on 2026-12-28 with the built image against a local Ghost 6.79.0 and the 20 notes published that
+day, from a config file without a `weekly` section: the key check, a trial draft, no post for a slot
+already past when turned on, then one published post at the next slot with its tag page and RSS feed.
+
 ## 7. Tests that guard the invariants
 
 The list below is the design; in 0.1.0 these live in `guards.test.ts` (invariants 1 and 11, by

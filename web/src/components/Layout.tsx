@@ -5,6 +5,7 @@ import { api } from '../api'
 
 const NAV = [
   { to: '/', label: 'Releases', icon: '📰', end: true },
+  { to: '/weekly', label: 'Weekly article', icon: '🗞️' },
   { to: '/commits', label: 'Commits', icon: '🧾' },
   { to: '/apps', label: 'Apps', icon: '📦' },
   { to: '/protocol', label: 'Protocol', icon: '📝' },

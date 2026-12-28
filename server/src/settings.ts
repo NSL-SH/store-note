@@ -6,6 +6,8 @@ export const SETTING = {
   adminMcpToken: 'admin_mcp_token',
   inferenceBearer: 'inference_bearer',
   chatThread: 'chat_thread',
+  /** The weekly article starts at the first slot after this moment. */
+  weeklyFrom: 'weekly_from',
 } as const
 
 export function getSetting(db: Db, key: string): string | undefined {

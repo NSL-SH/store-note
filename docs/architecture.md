@@ -24,6 +24,7 @@ code comments, as in the siblings.
 | D12 | Alerts | **In the UI, and a `/status/health` probe** for Uptime Kuma (200 while nothing is wrong, 503 otherwise, counts only). No Telegram, Discord or Talk. |
 | D13 | Packaging | **Like its siblings**: repository `NSL-SH/store-note`, image `ghcr.io/nsl-sh/store-note`, its own one-app store under `Apps/StoreNote/` with an AppShield gate and a `beaconify` sidecar, installed on **yunderalabs**. |
 | D14 | The n8n workflow | **Left alone.** Store Note neither replaces nor deactivates *AppStore release notes (commit-triggered)*. §10 says what running both means. |
+| D16 | Weekly article | **One Ghost post a week, put together by code from the notes published on GitHub** (§5.9). No agent call: every sentence comes from a note that passed its check. Ghost sends no email for it. Rejected: a Ghost newsletter (6.79 sends those only through Mailgun). *Decided 2026-12-28.* |
 | D15 | Component-only bumps | **No release.** A commit that changes another image's tag but not the app's version (MetaWatch's `meta-core`, `meta-search`, `meta-share` under `meta-watch` 1.5.8) is a `component` change: recorded with its reason, and carried into the app's next release, in its Updated Components table and its commit list. Rejected: a release per component bump with a build suffix (`metawatch-v1.5.8+3`), and a release whenever one of our own images moves. *Decided 2026-12-18.* |
 
 ---
@@ -86,7 +87,8 @@ These are rules the code keeps and tests guard. Re-opening one is a decision, no
     transaction and only then moves the watermark. A crash between the two re-lists, never loses.
 11. **Arming, the token and deletion belong to a person.** `publish.armed`, the GitHub token, the
     webhook secret and *Unpublish* are changed only in the UI (with a typed confirmation where it
-    is destructive). The chat and the admin MCP cannot reach them (§8.2, §8.3).
+    is destructive). The same holds for the weekly article and its Ghost key (§5.9). The chat and
+    the admin MCP cannot reach them (§8.2, §8.3).
 
 ---
 
@@ -307,6 +309,32 @@ A dead claude-code login answers like a short text; the driver already recognise
 
 ---
 
+### 5.9 The weekly article
+
+A pipeline stage (`weekly/`), off until a person turns it on. At `weekly.day` and `weekly.hour` (the
+box's time zone) it takes the releases in `published` whose `published_at` falls after the last
+article's end, and makes one Ghost post through the Admin API (`ghost/client.ts`):
+
+- **Text by code** (`weekly/compose.ts`): new apps, then updates; per app the note's one-line summary,
+  its first three *What's new* bullets, its *Breaking Changes*, and a link to the release. An app
+  released twice in the week has one entry, its earlier versions linked.
+- **Once.** One `articles` row per slot, its text kept as composed. The slug is the date, and Ghost is
+  asked for it before every create, so an answer lost on the way is not posted twice. A post at that
+  address without our internal tag `#store-note` is somebody else's and is left alone.
+- **No surprise.** Turning it on, or moving its day or hour, starts at the next slot. A week with
+  nothing published makes no post (`empty`).
+- **Draft or publish** (`weekly.mode`). *Send as a draft to Ghost* sends the last seven days as a trial.
+- **No email**: a post is created without a `newsletter`, which is what makes Ghost send one.
+- **Failures** wait an hour, free, and open the alert `ghost.post`.
+
+The key is a custom integration's Admin API key, in `ghost-key` (0600), write-only like the GitHub
+token. It belongs to one site: a new address removes it. Redirects are refused, not followed.
+
+On yunderalabs an n8n workflow, *Ghost Tech News — weekly email digest*, emails the week's posts on
+Mondays at 09:30 UTC. An article published before that is in it.
+
+---
+
 ## 6. The protocol
 
 `data/protocol/writer.md` is the writer's whole standing instruction: audience, tone, the
@@ -359,6 +387,7 @@ Files beside it: `config.yaml` (§9), `protocol/`, `sources.yaml`, `github-token
 |---|---|---|
 | **Releases** (home) | the feed: newest first, state chip, app, version, store, when, cost; filters by store, app, state | Publish all ready |
 | **Release** | the note rendered and as markdown, its revisions (diffable), the facts (versions, components table, sources and how each was resolved, upstream excerpts), the check result, the session(s) with prompt and usage, the GitHub link | Edit, Regenerate (with instruction), Publish / Update on GitHub, Skip, Unpublish |
+| **Weekly article** | the schedule, the Ghost site, the last seven days as an article, past articles (§5.9) | Turn on/off, Send as a draft |
 | **Commits** | every commit per store, its changes and their reasons (*why no release*) | Run commit, Re-run |
 | **Apps** | per app: its releases, current version, resolved sources | Fix source (writes `sources.yaml`) |
 | **Protocol** | `writer.md` with frontmatter read-only, history with diffs | Save (with a reason) |
@@ -389,7 +418,7 @@ The bearer is required: generated at first boot, revealed and rotated in Setting
 
 Alerts are deduplicated conditions with a key, opened and closed by the code that sees the
 condition: `agent.auth`, `agent.unreachable`, `github.token`, `github.rate`, `intake.<origin>.stale`
-(no successful poll for 3 × `poll_min`), `intake.hook-signature`, `intake.history-rewritten`.
+(no successful poll for 3 × `poll_min`), `intake.hook-signature`, `intake.history-rewritten`, `ghost.post`.
 A release in `needs-attention` is not an alert of its own: the probe counts those releases, and the
 Status page lists them. The agent is probed every 10 minutes and on *Probe now*; `github.rate` opens
 under 5 % of the API budget. `GET /status/health` is open past AppShield and answers `200 {ok: true}`
@@ -429,6 +458,13 @@ check:
 publish:
   armed: false          # a person's switch (invariant 11)
   make_latest: "false"  # §11 Q3
+weekly:                 # §5.9
+  enabled: false        # a person's switch (invariant 11)
+  url: ""
+  day: 1                # 0 = Sunday
+  hour: 9
+  mode: draft           # draft | publish
+  tag: App store updates
 admin_mcp:
   enabled: true
   read_only: false

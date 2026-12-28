@@ -52,6 +52,15 @@ export const publishSchema = z.object({
   make_latest: z.enum(['true', 'false', 'legacy']).default('false'),
 })
 
+export const weeklySchema = z.object({
+  enabled: z.boolean().default(false),
+  url: z.string().regex(/^(https?:\/\/[^\s/?#@]+(\/[^\s?#]*)?)?$/, 'the address of the Ghost site, e.g. https://blog.example.com').default(''),
+  day: z.number().int().min(0).max(6).default(1),
+  hour: z.number().int().min(0).max(23).default(9),
+  mode: z.enum(['draft', 'publish']).default('draft'),
+  tag: z.string().trim().min(1).max(100).regex(/^[^#]/, 'a public tag does not start with #').default('App store updates'),
+})
+
 export const adminMcpSchema = z.object({
   enabled: z.boolean().default(true),
   read_only: z.boolean().default(false),
@@ -66,6 +75,7 @@ export const configSchema = z.object({
   writer: writerSchema.default({}),
   check: checkSchema.default({}),
   publish: publishSchema.default({}),
+  weekly: weeklySchema.default({}),
   admin_mcp: adminMcpSchema.default({}),
 })
 export type Config = z.infer<typeof configSchema>
@@ -125,6 +135,14 @@ check:
 publish:
   armed: false               # a person's switch (invariant 11): off = notes wait as "ready"
   make_latest: "false"       # GitHub's Latest badge: one repository holds every app's releases
+
+weekly:                      # one Ghost article a week from the notes published (architecture §5.9)
+  enabled: false             # a person's switch (invariant 11)
+  url: ""                    # the Ghost site's public address
+  day: 1                     # 0 = Sunday … 6 = Saturday, in the box's time zone (TZ)
+  hour: 9
+  mode: draft                # draft = wait in Ghost for a person | publish
+  tag: App store updates
 
 admin_mcp:
   enabled: true

@@ -58,7 +58,7 @@ describe('invariant 1: the token never leaks', () => {
 })
 
 describe('invariant 11: arming, the token and deletion belong to a person', () => {
-  const PERSON_ONLY = /publish\/index\.js|github\/releases\.js|\b(setArmed|publishNow|publishOne|publishAllReady|unpublish|setGithubToken|githubToken|webhookSecret|rotateWebhookSecret)\s*\(/
+  const PERSON_ONLY = /publish\/index\.js|weekly\/index\.js|ghost\/client\.js|github\/releases\.js|\b(setArmed|publishNow|publishOne|publishAllReady|unpublish|setGithubToken|githubToken|ghostKey|setGhostKey|webhookSecret|rotateWebhookSecret)\s*\(/
   it('the admin tools (chat and MCP) reach none of them', () => {
     for (const f of ['tools/admin.ts', 'chat/index.ts', 'mcp/index.ts']) expect(code(join(SRC, f)), f).not.toMatch(PERSON_ONLY)
   })

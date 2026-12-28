@@ -265,6 +265,23 @@ export interface SettingsInfo {
   admin_mcp_token: string | null
 }
 
+export interface WeeklyConfig {
+  enabled: boolean
+  url: string
+  day: number
+  hour: number
+  mode: 'draft' | 'publish'
+  tag: string
+}
+
+export interface WeeklyInfo {
+  config: WeeklyConfig
+  key: { set: boolean; masked: string | null }
+  time_zone: string
+  next_at: string | null
+  articles: { id: number; slot: string; title: string | null; state: 'pending' | 'posted' | 'draft' | 'empty'; reason: string | null; next_try_at: string | null; url: string | null; count: number }[]
+}
+
 export interface ChatMessage {
   id: number
   thread_id: string
@@ -345,6 +362,12 @@ export const api = {
   publish: (id: number) => request<{ ok: boolean; error?: string; release: Release }>(`/api/v1/releases/${id}/publish`, { method: 'POST' }),
   publishAll: () => request<{ published: number; failed: { tag: string; error: string }[] }>('/api/v1/releases/publish-all', { method: 'POST' }),
   unpublish: (id: number, confirm: string) => request<Release>(`/api/v1/releases/${id}/unpublish`, { method: 'POST', json: { confirm } }),
+  weekly: () => request<WeeklyInfo>('/api/v1/weekly'),
+  weeklyPreview: () => request<{ count: number; title: string | null; excerpt: string | null; markdown: string | null }>('/api/v1/weekly/preview'),
+  saveWeekly: (patch: Partial<WeeklyConfig>) => request<{ key_removed: boolean }>('/api/v1/weekly', { method: 'PUT', json: patch }),
+  setGhostKey: (key: string) => request<{ set: boolean }>('/api/v1/weekly/key', { method: 'PUT', json: { key } }),
+  checkGhost: () => request<{ title: string }>('/api/v1/weekly/check'),
+  weeklyDraft: () => request<{ url: string }>('/api/v1/weekly/draft', { method: 'POST' }),
   chat: () => request<{ messages: ChatMessage[] }>('/api/v1/chat'),
   sendChat: (text: string) => request<{ messages: ChatMessage[] }>('/api/v1/chat', { method: 'POST', json: { text } }),
   confirmChat: (id: number, word: string) => request<{ messages: ChatMessage[] }>('/api/v1/chat/confirm', { method: 'POST', json: { id, word } }),

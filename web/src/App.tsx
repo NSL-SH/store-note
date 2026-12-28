@@ -8,6 +8,7 @@ import Protocol from './pages/Protocol'
 import Chat from './pages/Chat'
 import Status from './pages/Status'
 import Usage from './pages/Usage'
+import Weekly from './pages/Weekly'
 import Settings from './pages/Settings'
 
 export default function App() {
@@ -23,6 +24,7 @@ export default function App() {
         <Route path="/chat" element={<Chat />} />
         <Route path="/status" element={<Status />} />
         <Route path="/usage" element={<Usage />} />
+        <Route path="/weekly" element={<Weekly />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

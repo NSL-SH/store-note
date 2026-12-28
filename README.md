@@ -7,7 +7,7 @@ between, the app's credentials and data paths), has the LLM write the note, chec
 publishes it as a GitHub release on the store. A web UI shows every commit it saw, why it did or
 did not release, every note it wrote, and lets a person edit, regenerate or re-run any of them.
 
-> Status: **0.1.0, 2026-12-18: built, not installed yet.** This README is what and why;
+> Status: **installed on yunderalabs since 2026-12-18, publishing since 2026-12-28.** This README is what and why;
 > [`docs/architecture.md`](docs/architecture.md) is the model (decisions, vocabulary, invariants,
 > pipeline); [`docs/implementation.md`](docs/implementation.md) is how it is built, laid out, run
 > and shipped, and what verified each milestone.

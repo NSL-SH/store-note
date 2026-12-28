@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Store Note turns a version bump on an app store's `main` (`Yundera/AppStore` first) into a GitHub
 release with a note written by an LLM. The service detects, gathers facts, checks and publishes; the
 LLM (the shared claude-code container, through Beacon) writes only the body. `README.md` is what and
-why, `docs/architecture.md` is the model (decisions D1–D15, invariants, pipeline §5.x, cited in code
+why, `docs/architecture.md` is the model (decisions D1–D16, invariants, pipeline §5.x, cited in code
 comments), `docs/implementation.md` is how it is built and run. Read the relevant section before
 changing behaviour; if the code must differ from the docs, update the doc in the same commit.
 
@@ -44,9 +44,10 @@ Secrets for local work go in `deploy/dev/.env` (gitignored): `STORE_NOTE_GITHUB_
   `detect/` classifies each app change and creates release rows → `queue/` → `gather/` builds the
   facts → `sessions/` runs the writer through `inference/` with the read-only `tools/workspace.ts`
   → `check/` → `github/releases.ts` publishes.
+- **Weekly article** (§5.9): `weekly/` composes a post from the published notes, `ghost/client.ts` posts it.
 - **State** on the data volume: `store-note.db` (SQLite, `db/migrations.ts` **append-only**),
   `config.yaml` (written back with comments kept), `protocol/writer.md` + `.history/`,
-  `sources.yaml`, `github-token` and `webhook-secret` (0600).
+  `sources.yaml`, `github-token`, `webhook-secret` and `ghost-key` (0600).
 - **Surfaces**: REST under `/api/v1` (gate-guarded), `/api/v1/ws/:tool` (session tokens),
   `/mcp/admin` (bearer), `/hooks/github` (HMAC), `/status/health` (counts only), the SPA.
   `tools/admin.ts` is the one registry for the chat and the admin MCP.
