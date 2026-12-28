@@ -6,6 +6,8 @@
  *   npm run replay -- --origin yundera --last 300 [--data /tmp/replay] [--write N]
  *   npm run replay -- --origin yundera --since <sha>
  *   … --sources                 resolve every relevant image's source, report per registry
+ *   … --write 5                 write the newest 5 notes into <data>/notes/<tag>.md. The real agent
+ *                               calls back on STORE_NOTE_PORT, at STORE_NOTE_CALLBACK_URL
  *   … --gather immich-v1.2,…    build the facts of these releases (tags or ids) and print them
  *
  *   npm run replay -- --origin yundera --last 300 --clone ../YunderaAppStore   # no API quota
@@ -27,6 +29,7 @@ import { recordCommits } from './intake/record.js'
 import { getOrigin, syncOrigins } from './origins/index.js'
 import { Pipeline } from './pipeline/index.js'
 import { Secrets } from './secrets.js'
+import { SETTING, setSetting } from './settings.js'
 import { ProtocolStore } from './protocol/index.js'
 import { SessionRegistry } from './sessions/session.js'
 import { driverFor } from './inference/index.js'
@@ -48,6 +51,8 @@ const { values } = parseArgs({
 })
 
 async function main() {
+  const write = values.write === undefined ? 0 : Number(values.write)
+  if (!Number.isInteger(write) || write < 0) throw new Error('--write takes a number of releases, e.g. --write 5')
   const dataDir = values.data ?? mkdtempSync(join(tmpdir(), 'store-note-replay-'))
   mkdirSync(dataDir, { recursive: true })
   const env = loadEnv({ ...process.env, STORE_NOTE_DATA_DIR: dataDir })
@@ -55,6 +60,7 @@ async function main() {
   const config = new ConfigStore(join(dataDir, 'config.yaml'), env)
   config.update(['publish'], { armed: false })
   syncOrigins(db, config.current.origins)
+  if (env.seed.inferenceBearer) setSetting(db, SETTING.inferenceBearer, env.seed.inferenceBearer)
   SourcesFile.in(dataDir).ensure(env.seedDir)
   const token = env.seed.githubToken
   const api = new GitHubClient({ token: () => token })
@@ -108,7 +114,7 @@ async function main() {
   console.log(`\nnot released (${skipped.length}):`)
   for (const s of skipped) console.log(`  ${s.app.padEnd(24)} ${s.kind.padEnd(10)} ${s.reason}`)
 
-  await replayStages(app, { sources: values.sources!, gather: values.gather ? values.gather.split(',') : [], write: values.write ? Number(values.write) : 0 })
+  await replayStages(app, { sources: values.sources!, gather: values.gather ? values.gather.split(',') : [], write })
   const rs = rateState()
   console.log(`\nGitHub rate: ${rs.remaining ?? '?'} of ${rs.limit ?? '?'} left`)
 }

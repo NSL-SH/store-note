@@ -23,7 +23,7 @@ npm run typecheck           # tsc for server and web (CI gate)
 npm test                    # vitest run, server/src/**/*.test.ts (CI gate)
 npx vitest run server/src/detect.test.ts -t "bump"     # one test
 npm run build               # web (vite → server/public) then server (tsc → dist + copy assets)
-npm run replay -- --origin yundera --since <sha> --db /tmp/replay.db [--write]   # dry run over past commits
+npm run replay -- --origin yundera --last 300 --data <scratch dir> [--write N]   # dry run over past commits
 ```
 
 On this Windows host, run the stack in Docker rather than `npm run dev`:

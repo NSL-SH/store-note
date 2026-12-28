@@ -1,9 +1,15 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import Fastify from 'fastify'
+import { registerWs } from './api/ws.js'
 import type { App } from './context.js'
 import { parseCompose } from './detect/compose.js'
 import { GatherDeferred, gather, relevantImages, type Facts } from './gather/index.js'
 import { resolveSource } from './gather/sources.js'
 import { getOrigin } from './origins/index.js'
 import type { ReleaseRow } from './releases/index.js'
+import { summarizeUsage } from './usage/index.js'
+import { writeRelease } from './writer/index.js'
 
 /** The later stages a replay runs on demand: source resolution, gathering (M2), writing (M3). */
 export async function replayStages(app: App, opts: { sources: boolean; gather: string[]; write: number }): Promise<void> {
@@ -23,6 +29,47 @@ export async function replayStages(app: App, opts: { sources: boolean; gather: s
       console.log(`\n${rel.tag}: ${err instanceof GatherDeferred ? 'deferred (infrastructure)' : 'failed'}: ${(err as Error).message}`)
     }
   }
+  if (opts.write > 0) await writeWithTools(app, opts.write)
+}
+
+/** The agent reaches the session tools over HTTP, so they are served while the writer runs. */
+async function writeWithTools(app: App, n: number): Promise<void> {
+  const f = Fastify()
+  registerWs(f, app)
+  await f.listen({ port: app.env.port, host: app.env.host })
+  try {
+    const cfg = app.config.current
+    console.log(`\nwriting with the ${cfg.inference.driver} driver; session tools on port ${app.env.port}, called back at ${cfg.callback_url}`)
+    await writeNotes(app, n)
+  } finally {
+    await f.close()
+  }
+}
+
+/**
+ * Write the newest `n` releases without a note, one at a time, each into `notes/<tag>.md` in the
+ * scratch volume. Stops at the first infrastructure failure: the next release would meet it too.
+ */
+export async function writeNotes(app: App, n: number): Promise<ReleaseRow[]> {
+  const due = app.db.prepare("SELECT id FROM releases WHERE state IN ('pending', 'retry') ORDER BY id DESC LIMIT ?").all(n) as { id: number }[]
+  const dir = join(app.env.dataDir, 'notes')
+  mkdirSync(dir, { recursive: true })
+  const done: ReleaseRow[] = []
+  for (const { id } of due) {
+    const r = await writeRelease(app, id)
+    done.push(r)
+    const rev = app.db.prepare('SELECT body FROM revisions WHERE release_id = ? ORDER BY n DESC LIMIT 1').get(id) as { body: string } | undefined
+    if (rev) writeFileSync(join(dir, `${r.tag}.md`), rev.body)
+    console.log(`  ${r.tag.padEnd(40)} ${r.state}${r.reason ? `: ${r.reason}` : ''}`)
+    const last = app.db.prepare('SELECT outcome FROM sessions WHERE release_id = ? ORDER BY rowid DESC LIMIT 1').get(id) as { outcome: string | null } | undefined
+    if (r.state === 'retry' && last?.outcome === 'infra') {
+      console.log('  stopped: an infrastructure failure, not the note')
+      break
+    }
+  }
+  const t = summarizeUsage(app.db).totals
+  console.log(`${done.filter((r) => r.state === 'ready').length} of ${due.length} ready; notes in ${dir}; ${t.calls} session(s), $${t.cost_usd.toFixed(2)}`)
+  return done
 }
 
 async function sourcesReport(app: App, releases: ReleaseRow[]): Promise<void> {

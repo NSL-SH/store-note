@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Fastify from 'fastify'
 import { describe, expect, it } from 'vitest'
@@ -13,6 +13,7 @@ import { getRelease } from './releases/index.js'
 import { compose, testApp } from './testing.js'
 import { toolSpecs, WORKSPACE_TOOLS } from './tools/workspace.js'
 import { writeRelease } from './writer/index.js'
+import { writeNotes } from './replay-stages.js'
 import { InferenceError } from './inference/types.js'
 
 const before = compose({ image: 'x/app:1.0.0', extra: { db: 'postgres:16.1' } })
@@ -163,4 +164,26 @@ describe('session tools (invariant 6)', () => {
 
 it('InferenceError kinds stay what the driver said', () => {
   expect(new InferenceError('x', 'timeout').kind).toBe('timeout')
+})
+
+describe('replay --write N', () => {
+  const addSecond = (app: ReturnType<typeof setup>['app']) =>
+    app.db.prepare("INSERT INTO releases (origin, app, version, old_version, tag, commit_sha, kind, state, created_at, updated_at) VALUES ('yundera', 'Demo', '1.1.1', '1.0.0', 'demo-v1.1.1', 'c1', 'bump', 'pending', '', '')").run()
+
+  it('writes the newest N into notes/, and leaves the others alone', async () => {
+    const { app, id } = setup()
+    addSecond(app)
+    const done = await writeNotes(app, 1)
+    expect(done.map((r) => [r.tag, r.state])).toEqual([['demo-v1.1.1', 'ready']])
+    expect(readFileSync(join(app.dir, 'notes', 'demo-v1.1.1.md'), 'utf8')).toContain('v1.1.1')
+    expect(existsSync(join(app.dir, 'notes', 'demo-v1.1.0.md'))).toBe(false)
+    expect(getRelease(app.db, id)!.state).toBe('pending')
+  })
+
+  it('stops at the first infrastructure failure', async () => {
+    const { app, id } = setup(createFakeDriver({ fail: 'missing' }))
+    addSecond(app)
+    expect((await writeNotes(app, 2)).map((r) => r.state)).toEqual(['retry'])
+    expect(getRelease(app.db, id)!.state).toBe('pending')
+  })
 })

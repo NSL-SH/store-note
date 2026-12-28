@@ -164,9 +164,11 @@ docker compose -f deploy/dev/docker-compose.yml up -d --build    # UI :5173, API
   throwaway repository (proposed: `NSL-SH/store-note-sandbox`, a copy of a few `Apps/` folders),
   configured as a second origin; `Yundera/AppStore` stays disarmed locally.
 - **Replay**: `npm run replay -- --origin yundera --last 300 --data <scratch dir> [--clone <local
-  clone>] [--sources] [--gather N] [--write N]` runs intake and detect over past commits into a
+  clone>] [--sources] [--gather <tag,…>] [--write N]` runs intake and detect over past commits into a
   scratch volume (`--clone` reads a local clone instead of the API), reports source resolution,
-  gathers N releases, and with `--write N` runs the writer on them. It never publishes. It is how
+  prints the facts of the releases named by `--gather`, and with `--write N` writes the newest N
+  notes into `notes/<tag>.md` there (the session tools are served on `STORE_NOTE_PORT` meanwhile, for
+  the agent to call back; it stops at the first infrastructure failure). It never publishes. It is how
   detection and notes are judged before go-live, without touching D8.
 
 ### On yunderalabs
