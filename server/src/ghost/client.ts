@@ -17,6 +17,7 @@ export interface GhostPost {
   slug: string
   url: string
   status: string
+  html?: string | null
   tags?: { name: string }[]
 }
 
@@ -94,6 +95,12 @@ export class GhostClient {
       if (err instanceof GhostError && err.status === 404) return null
       throw err
     }
+  }
+
+  /** The published posts carrying an internal tag, since a date, with their text. */
+  async livePosts(tagSlug: string, since: Date): Promise<GhostPost[]> {
+    const filter = `tag:${tagSlug}+status:published+published_at:>'${since.toISOString().slice(0, 19).replace('T', ' ')}'`
+    return (await this.call<{ posts: GhostPost[] }>('GET', `/posts/?filter=${encodeURIComponent(filter)}&formats=html&limit=50`)).posts
   }
 
   /** A post on the site. Without a `newsletter` parameter Ghost sends no email, whatever its settings. */

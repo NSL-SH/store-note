@@ -7,7 +7,7 @@ import { GhostClient, GhostError, ghostToken } from './ghost/client.js'
 import { SETTING, setSetting } from './settings.js'
 import { testApp } from './testing.js'
 import { bulletsOf, composeArticle, summaryOf, toHtml, type PublishedNote } from './weekly/compose.js'
-import { lastSlot, listArticles, sendDraft, weeklyStage } from './weekly/index.js'
+import { lastSlot, linksTo, listArticles, sendDraft, weeklyStage } from './weekly/index.js'
 
 const KEY = 'a'.repeat(24) + ':' + 'b'.repeat(64)
 const NOTE = `## Demo v2.0
@@ -52,6 +52,7 @@ function fakeGhost(o: { status?: number; loseAnswer?: boolean } = {}) {
       }
       return json({ posts: [p] }, 201)
     }
+    if (url.searchParams.get('filter')?.includes('tag:hash-store-note+status:published')) return json({ posts: [...posts.values()].filter((p) => p.status === 'published') })
     return json({ posts: [], site: { title: 'Blog' } })
   }) as unknown as typeof fetch
   return { posts, calls, opts, fetchImpl }
@@ -168,6 +169,33 @@ describe('the schedule', () => {
     await weeklyStage(app, at(10))
     expect(g.calls.filter((c) => c.method === 'POST')).toHaveLength(0)
     expect(listArticles(app)[0]).toMatchObject({ state: 'pending', reason: expect.stringContaining('not ours') })
+  })
+  it('does not repeat the notes of a trial somebody published', async () => {
+    const { app, g, published } = setup()
+    published('Told', new Date(2026, 11, 23))
+    published('Fresh', new Date(2026, 11, 26))
+    g.posts.set('renamed', { id: 't', slug: 'renamed', status: 'published', html: '<a href="https://github.com/x/Told">note</a>', tags: [{ name: '#store-note' }] })
+    await weeklyStage(app, at(10))
+    const post = g.posts.get('app-store-updates-2026-12-28')!
+    expect(post.html).toContain('Fresh')
+    expect(post.html).not.toContain('Told')
+    expect(post.custom_excerpt).toBe('1 updated app: Fresh.')
+    expect(JSON.parse(listArticles(app)[0]!.release_ids)).toEqual([2])
+  })
+  it('makes no post when a published trial told everything; a trial left as a draft changes nothing', async () => {
+    const run = async (status: string) => {
+      const { app, g, published } = setup()
+      published('Told', new Date(2026, 11, 23))
+      g.posts.set('trial', { id: 't', slug: 'trial', status, html: '<a href="https://github.com/x/Told?ref=blog">note</a>', tags: [{ name: '#store-note' }] })
+      await weeklyStage(app, at(10))
+      return [listArticles(app)[0]!.state, g.posts.has('app-store-updates-2026-12-28'), openAlerts(app.db).length]
+    }
+    expect(await run('published')).toEqual(['empty', false, 0])
+    expect(await run('draft')).toEqual(['posted', true, 0])
+  })
+  it('tells a version from a longer one', () => {
+    expect(linksTo('<a href="https://x/a-v1.2.1">', 'https://x/a-v1.2')).toBe(false)
+    expect(linksTo('<a href="https://x/a-v1.2.1"> <a href="https://x/a-v1.2">', 'https://x/a-v1.2')).toBe(true)
   })
   it('draft mode leaves a draft, and a trial draft moves nothing', async () => {
     const { app, g, published } = setup(fakeGhost(), 'draft')

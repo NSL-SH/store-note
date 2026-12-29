@@ -325,6 +325,8 @@ article's end, and makes one Ghost post through the Admin API (`ghost/client.ts`
   address without our internal tag `#store-note` is somebody else's and is left alone.
 - **No surprise.** Turning it on, or moving its day or hour, starts at the next slot. A week with
   nothing published makes no post (`empty`).
+- **Never told twice.** Before posting, Ghost is asked for the published posts carrying `#store-note`,
+  and the notes they link to are left out: a trial draft a person published counts as told.
 - **Draft or publish** (`weekly.mode`). *Send as a draft to Ghost* sends the last seven days as a trial.
 - **No email**: a post is created without a `newsletter`, which is what makes Ghost send one.
 - **Failures** wait an hour, free, and open the alert `ghost.post`.

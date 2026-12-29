@@ -15,6 +15,7 @@ import { composeArticle, type Article, type PublishedNote } from './compose.js'
 
 /** An internal Ghost tag (`#`): never shown on the site; it says the post is ours. */
 export const OUR_TAG = '#store-note'
+const OUR_TAG_SLUG = 'hash-store-note'
 const WEEK_MS = 7 * 86_400_000
 const RETRY_MS = 3_600_000
 
@@ -137,13 +138,48 @@ function open(app: App, slot: Date): void {
   if (!a) logEvent(app.db, { code: 'WEEKLY_EMPTY', message: `no weekly article: nothing was published since ${since.toISOString().slice(0, 10)}` })
 }
 
-async function post(app: App, r: ArticleRow, at: Date): Promise<void> {
+/** Whether a text links to exactly this address (`…-v1.2` is not in `…-v1.2.1`). */
+export function linksTo(html: string, url: string): boolean {
+  for (let i = html.indexOf(url); i >= 0; i = html.indexOf(url, i + 1)) if (!/[\w.+-]/.test(html[i + url.length] ?? '')) return true
+  return false
+}
+
+/**
+ * Drop the notes an article of ours already shows on the site: a trial draft a person published
+ * would otherwise be told again on the next slot. The row as it should be posted, or null when
+ * nothing is left.
+ */
+async function withoutTold(app: App, g: GhostClient, r: ArticleRow): Promise<ArticleRow | null> {
+  const [since, until] = [new Date(r.since), new Date(r.until)]
+  const live = await g.livePosts(OUR_TAG_SLUG, since)
+  if (!live.length) return r
+  const notes = notesBetween(app, since, until)
+  const left = notes.filter((n) => !live.some((p) => linksTo(p.html ?? '', n.url)))
+  if (left.length === notes.length) return r
+  const a = left.length ? composeArticle(left, since, until) : null
+  if (!a) {
+    app.db.prepare("UPDATE articles SET state = 'empty', reason = NULL, next_try_at = NULL, release_ids = '[]' WHERE id = ?").run(r.id)
+    closeAlert(app.db, 'ghost.post', 'nothing left to post')
+    logEvent(app.db, { code: 'WEEKLY_EMPTY', message: 'no weekly article: every note of the week is already in an article on Ghost' })
+    return null
+  }
+  app.db.prepare('UPDATE articles SET title = ?, excerpt = ?, markdown = ?, html = ?, release_ids = ? WHERE id = ?').run(a.title, a.excerpt, a.markdown, a.html, JSON.stringify(a.release_ids), r.id)
+  return { ...r, title: a.title, excerpt: a.excerpt, markdown: a.markdown, html: a.html, release_ids: JSON.stringify(a.release_ids) }
+}
+
+async function post(app: App, row: ArticleRow, at: Date): Promise<void> {
+  let r = row
   const c = app.config.current.weekly
   try {
     const g = ghost(app)
     // Already there? An answer lost on the way, or a restored database: take it, never post twice.
     const there = await g.postBySlug(r.slug)
     if (there && !there.tags?.some((t) => t.name === OUR_TAG)) throw new GhostError(`a post that is not ours already has the address ${r.slug}`, 409)
+    if (!there) {
+      const fresh = await withoutTold(app, g, r)
+      if (!fresh) return
+      r = fresh
+    }
     const p: GhostPost = there ?? (await g.createPost({ title: r.title!, slug: r.slug, html: r.html!, custom_excerpt: r.excerpt!, status: c.mode === 'publish' ? 'published' : 'draft', tags: [c.tag, OUR_TAG] }))
     const live = p.status === 'published'
     app.db
