@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { classify } from './detect/classify.js'
 import { appVersion, compareVersions, normalizeVersion, parseCompose, parseImageRef, tagOf } from './detect/compose.js'
-import { appsTouched } from './detect/index.js'
+import { appsTouched, classifyAgainst } from './detect/index.js'
 import { compose } from './testing.js'
 
 describe('image references', () => {
@@ -53,6 +53,25 @@ describe('app version', () => {
   it('reads YAML merge keys and anchors', () => {
     const text = `x-logging: &logging\n  driver: json-file\nservices:\n  app:\n    image: a/b:1.0.0\n    logging: *logging\n    <<: { restart: always }\n`
     expect(appVersion(parseCompose(text)).version).toBe('1.0.0')
+  })
+})
+
+describe('merges', () => {
+  const a = compose({ image: 'x/y:1.0.0' })
+  const b = compose({ image: 'x/y:1.1.0' })
+  it('an app only the merged side had is not new (445d9c93)', () => {
+    expect(classifyAgainst([null, a], a)).toMatchObject({ kind: 'metadata' })
+    expect(classifyAgainst([a, b], b)).toMatchObject({ kind: 'metadata' })
+  })
+  it('both sides changed the file: only a version neither had counts', () => {
+    expect(classifyAgainst([a, b], b.replace('Demo', 'Demo app'))).toMatchObject({ kind: 'metadata' })
+    expect(classifyAgainst([null, a], b)).toMatchObject({ kind: 'bump', old_version: '1.0.0', new_version: '1.1.0' })
+    expect(classifyAgainst([null, null], a)).toMatchObject({ kind: 'new' })
+  })
+  it('one parent, or none, is an ordinary commit', () => {
+    expect(classifyAgainst([null], a)).toMatchObject({ kind: 'new' })
+    expect(classifyAgainst([], a)).toMatchObject({ kind: 'new' })
+    expect(classifyAgainst([a], b)).toMatchObject({ kind: 'bump' })
   })
 })
 

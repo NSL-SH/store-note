@@ -158,7 +158,9 @@ These are rules the code keeps and tests guard. Re-opening one is a decision, no
 
 For each commit, the changed paths under `<apps_path>/*/docker-compose.yml` name the apps. Other
 paths under an app (icon, screenshots, `pre-install/`) make a `metadata` change with no release.
-For each app, the compose at `sha` and at `sha^` is read (contents API, by blob sha, cached) and
+A merge is compared with each of its parents, and an app that is the same in one of them is not
+changed by it: contributors merge `main` into their branch, and that must not re-announce the store.
+For each app, the compose at `sha` and at its parent is read (contents API, by blob sha, cached) and
 parsed with the `yaml` package. A file that does not parse is a change of kind `error`, with the
 parse error as its reason; it never produces a release and never blocks the other apps of the
 commit.

@@ -24,6 +24,23 @@ export function appsTouched(files: string[], appsPath: string): Map<string, { co
   return out
 }
 
+const SETTLED: Classified['kind'][] = ['metadata', 'component', 'removed', 'downgrade', 'error']
+
+/**
+ * A merge changes an app only where it differs from every parent. Compared with the first alone, a
+ * branch that merges `main` into itself "adds" every app `main` got since the branch was cut
+ * (445d9c93 on the store: 72 notes for apps that were not new).
+ */
+export function classifyAgainst(befores: (string | null)[], after: string | null): Classified {
+  if (befores.length < 2) return classify(befores[0] ?? null, after)
+  if (befores.some((b) => b === after)) {
+    return { kind: 'metadata', old_version: null, new_version: null, images: [], reason: 'merge: the app comes unchanged from one of the merged branches' }
+  }
+  // Both sides changed it: a version one of them already had is not a new one.
+  const all = befores.map((b) => classify(b, after))
+  return all.find((c) => SETTLED.includes(c.kind)) ?? all.find((c) => c.kind === 'bump') ?? all[0]!
+}
+
 export interface DetectResult {
   changes: { app: string; c: Classified; release_id: number | null; note: string }[]
 }
@@ -38,13 +55,11 @@ export async function detectCommit(app: App, row: CommitRow): Promise<DetectResu
   const origin = getOrigin(db, row.origin)
   if (!origin) throw new Error(`origin ${row.origin} is not configured`)
   let files: string[] | null = row.files ? (JSON.parse(row.files) as string[]) : null
-  let parent = row.parent
-  if (!files || !parent) {
-    const c = await app.github.commit(origin.repo, row.sha)
-    files = files ?? (c.files ?? []).flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename]))
-    parent = c.parents[0]?.sha ?? null
-    db.prepare('UPDATE commits SET files = ?, parent = ? WHERE id = ?').run(JSON.stringify(files), parent, row.id)
-  }
+  // Always read, even when the files are known: only the commit itself lists all its parents.
+  const commit = await app.github.commit(origin.repo, row.sha)
+  const parents = commit.parents.map((p) => p.sha)
+  files = files ?? (commit.files ?? []).flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename]))
+  db.prepare('UPDATE commits SET files = ?, parent = ? WHERE id = ?').run(JSON.stringify(files), parents[0] ?? null, row.id)
   const touched = appsTouched(files, origin.apps_path)
   const result: DetectResult = { changes: [] }
 
@@ -54,11 +69,8 @@ export async function detectCommit(app: App, row: CommitRow): Promise<DetectResu
     if (!t.compose) {
       c = { kind: 'metadata', old_version: null, new_version: null, images: [], reason: 'only files beside the compose changed (icon, screenshots, assets)' }
     } else {
-      const [after, before] = await Promise.all([
-        app.github.fileAt(origin.repo, path, row.sha),
-        parent ? app.github.fileAt(origin.repo, path, parent) : Promise.resolve(null),
-      ])
-      c = classify(before, after)
+      const [after, ...befores] = await Promise.all([row.sha, ...parents].map((ref) => app.github.fileAt(origin.repo, path, ref)))
+      c = classifyAgainst(befores, after ?? null)
     }
     let releaseId: number | null = null
     let note = c.reason
