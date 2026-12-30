@@ -1,7 +1,8 @@
 /**
  * The only place that talks to api.github.com (tested). Two doors:
  *
- * - `ghGet` — reads, with an ETag cache (a 304 costs no rate limit when authenticated).
+ * - `ghGet` — reads, with an ETag cache (a 304 costs no rate limit when authenticated). A 403 on the
+ *   token is read again without it: an organization can refuse a token for its public repositories too.
  * - `ghSend` — writes. **Only `github/releases.ts` may import it** (invariant 1, tested).
  *
  * The token is read per call, never stored here, and scrubbed from every error message.
@@ -78,7 +79,7 @@ function track(res: Response, authenticated: boolean): void {
   rate.authenticated = authenticated
 }
 
-async function call(h: GitHubHttp, method: string, path: string, body: unknown, extra: Record<string, string>, cacheKey?: string): Promise<{ status: number; body: unknown; text: string }> {
+async function call(h: GitHubHttp, method: string, path: string, body: unknown, extra: Record<string, string>, cacheKey?: string, anonymous = false): Promise<{ status: number; body: unknown; text: string }> {
   const url = path.startsWith('http') ? path : `${GITHUB_API}${path}`
   if (!url.startsWith(GITHUB_API + '/')) throw new GitHubError(`refusing a non-GitHub URL`, 0, 'client')
   const token = h.token()
@@ -94,7 +95,8 @@ async function call(h: GitHubHttp, method: string, path: string, body: unknown, 
   } catch (err) {
     throw new GitHubError(scrub(`GitHub unreachable: ${(err as Error).message}`, token), 0, 'network')
   }
-  track(res, !!token)
+  // The anonymous budget is not the token's: the rate the Status page and github.rate watch stays the token's.
+  if (!anonymous) track(res, !!token)
   if (res.status === 304 && hit) return { status: 200, body: hit.body, text: '' }
   const text = await res.text()
   let parsed: unknown = text
@@ -115,10 +117,22 @@ async function call(h: GitHubHttp, method: string, path: string, body: unknown, 
   return { status: res.status, body: parsed, text }
 }
 
-/** A read. `raw` asks for file contents as text (vnd.github.raw). */
-export async function ghGet<T>(h: GitHubHttp, path: string, opts: { raw?: boolean } = {}): Promise<T> {
+/**
+ * A read. `raw` asks for file contents as text (vnd.github.raw). When GitHub answers 403 to the token
+ * (not a rate limit), the read is tried once without it; if that fails too, the token's error is the one
+ * thrown, so a private repository is still `auth` and never `notfound`. A 401 is not retried: the token
+ * itself is bad, and that must show. `tokenOnly` is for questions about the token.
+ */
+export async function ghGet<T>(h: GitHubHttp, path: string, opts: { raw?: boolean; tokenOnly?: boolean } = {}): Promise<T> {
   const accept: Record<string, string> = opts.raw ? { accept: 'application/vnd.github.raw+json' } : {}
-  const r = await call(h, 'GET', path, undefined, accept, `${opts.raw ? 'raw:' : ''}${path}`)
+  const cacheKey = `${opts.raw ? 'raw:' : ''}${path}`
+  const r = await call(h, 'GET', path, undefined, accept, cacheKey).catch(async (err: unknown) => {
+    const refused = err instanceof GitHubError && err.status === 403 && err.kind === 'auth'
+    if (!refused || opts.tokenOnly || !h.token()) throw err
+    return call({ ...h, token: () => undefined }, 'GET', path, undefined, accept, cacheKey, true).catch(() => {
+      throw err
+    })
+  })
   return (opts.raw ? (typeof r.body === 'string' ? r.body : r.text) : r.body) as T
 }
 

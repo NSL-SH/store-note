@@ -165,7 +165,7 @@ export class GitHubClient {
 
   /** Whether the token can push to `repo` (needed to create releases). */
   async canPush(repo: string): Promise<boolean> {
-    const r = await ghGet<{ permissions?: { push?: boolean } }>(this.http, `/repos/${repo}`)
+    const r = await ghGet<{ permissions?: { push?: boolean } }>(this.http, `/repos/${repo}`, { tokenOnly: true })
     return !!r.permissions?.push
   }
 }

@@ -225,6 +225,11 @@ The facts of one release, built in code, stored as JSON with its sha256:
 Gathering is retried as infrastructure (invariant 5) when GitHub or a registry fails, and never
 fails a release because one source was missing: missing sources are facts too.
 
+A read GitHub refuses the token for (403, not a rate limit) is tried once more without it, because an
+organization can refuse a token, over its lifetime for instance, even for its public repositories. If
+that fails too, the token's error stands and gathering waits. A bad token (`401`), a write, and the
+"can this token push" check in Settings never fall back.
+
 ### 5.4 Write
 
 One **session** per release, through the claude-code driver in agentic mode (Lamplighter §10):
