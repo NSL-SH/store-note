@@ -314,7 +314,7 @@ export interface EventRow {
 
 export interface StatusReport {
   agent: { driver: string; url: string | null; probe: { ok: boolean; detail: string; at: string } | null; live_sessions: number }
-  github: { token: boolean; rate: { remaining?: number; limit?: number; reset_at?: string; authenticated: boolean } }
+  github: { token: boolean; token_expires_at: string | null; rate: { remaining?: number; limit?: number; reset_at?: string; authenticated: boolean } }
   publish: { armed: boolean }
   stores: { id: string; repo: string; ref: string; watermark: string | null; last_poll_at: string | null; last_hook_at: string | null; last_error: string | null; poll_min: number }[]
   queue: { states: Record<string, number>; commits_waiting: number }

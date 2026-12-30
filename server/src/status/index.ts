@@ -2,7 +2,7 @@ import { closeAlert, openAlert, openAlerts, recentAlerts } from '../alerts/index
 import type { App } from '../context.js'
 import { now } from '../db/index.js'
 import { listEvents } from '../events.js'
-import { rateState } from '../github/http.js'
+import { rateState, tokenExpiry } from '../github/http.js'
 import { listOrigins } from '../origins/index.js'
 
 /**
@@ -51,7 +51,7 @@ export function statusReport(app: App) {
   const c = app.config.current
   return {
     agent: { driver: c.inference.driver, url: c.inference.driver === 'fake' ? null : c.inference.url, probe: lastProbe, live_sessions: app.sessions.live().length },
-    github: { token: !!app.secrets.githubToken(), rate: rateState() },
+    github: { token: !!app.secrets.githubToken(), token_expires_at: tokenExpiry() ?? null, rate: rateState() },
     publish: { armed: c.publish.armed },
     stores: listOrigins(app.db, c.origins).map((o) => ({
       id: o.id,

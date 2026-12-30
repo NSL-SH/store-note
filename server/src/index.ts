@@ -23,6 +23,7 @@ import { WriterQueue } from './queue/index.js'
 import { publishStage } from './publish/index.js'
 import { weeklyStage } from './weekly/index.js'
 import { statusStage } from './status/index.js'
+import { watchStage } from './status/watch.js'
 import { registerMcp } from './mcp/index.js'
 import { registerWs } from './api/ws.js'
 import { SETTING, getOrCreateSecret, getSetting, setSetting } from './settings.js'
@@ -57,7 +58,7 @@ async function main() {
   pipeline = new Pipeline(app)
   const queue = new WriterQueue(app)
   queue.recover()
-  pipeline.stages.push(queue.stage, publishStage, statusStage, (a) => weeklyStage(a))
+  pipeline.stages.push(queue.stage, publishStage, statusStage, (a) => watchStage(a), (a) => weeklyStage(a))
 
   const f = Fastify({ logger: { level: env.logLevel }, disableRequestLogging: true, bodyLimit: 5 * 1024 * 1024, trustProxy: true })
   registerGateGuard(f, env.gateHosts)

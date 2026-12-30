@@ -188,7 +188,8 @@ are. Then, on the box:
 2. Settings → Push webhook: copy the URL (the page's own public address + `/hooks/github`) and the
    secret into `Yundera/AppStore` → Settings → Webhooks (push events, JSON).
 3. Leave `publish.armed` off for the first days: every bump is written and shown *ready*.
-4. Add the Uptime Kuma monitor on `/status/health`.
+4. Add the Uptime Kuma monitor on `/status/health`: one monitor, red when the app is down or when it
+   needs a person (503).
 5. The user arms publishing.
 
 ### Release of Store Note itself

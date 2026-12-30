@@ -63,7 +63,10 @@ export default function Status() {
         <Card title="GitHub">
           <dl className="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
             <dt className="text-stone-500">Token</dt>
-            <dd>{d.github.token ? <Badge tone="green">set</Badge> : <Badge tone="red">none</Badge>}</dd>
+            <dd>
+              {d.github.token ? <Badge tone="green">set</Badge> : <Badge tone="red">none</Badge>}
+              {d.github.token && d.github.token_expires_at && <span className="text-xs text-stone-500"> · expires {new Date(d.github.token_expires_at).toLocaleDateString()}</span>}
+            </dd>
             <dt className="text-stone-500">API budget</dt>
             <dd>
               {d.github.rate.limit ? `${d.github.rate.remaining} / ${d.github.rate.limit}` : 'no call yet'}

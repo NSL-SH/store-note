@@ -39,6 +39,18 @@ const rate: RateState = { authenticated: false }
 const etags = new Map<string, { etag: string; body: unknown }>()
 const ETAG_MAX = 2000
 
+/** When the token stops working, as GitHub says it on each answer; unset for one that never expires. */
+let expiresAt: string | undefined
+
+export function tokenExpiry(): string | undefined {
+  return expiresAt
+}
+
+/** The token was replaced: what GitHub said of the old one no longer holds. */
+export function forgetTokenExpiry(): void {
+  expiresAt = undefined
+}
+
 export function rateState(): RateState {
   return { ...rate }
 }
@@ -77,6 +89,9 @@ function track(res: Response, authenticated: boolean): void {
   if (lim !== null) rate.limit = Number(lim)
   if (reset !== null) rate.reset_at = new Date(Number(reset) * 1000).toISOString()
   rate.authenticated = authenticated
+  // `2027-01-31 10:00:00 UTC` (or `+0100`)
+  const expires = Date.parse(res.headers.get('github-authentication-token-expiration') ?? '')
+  if (authenticated && !Number.isNaN(expires)) expiresAt = new Date(expires).toISOString()
 }
 
 async function call(h: GitHubHttp, method: string, path: string, body: unknown, extra: Record<string, string>, cacheKey?: string, anonymous = false): Promise<{ status: number; body: unknown; text: string }> {

@@ -1,3 +1,4 @@
+import { closeAlert, openAlert } from '../alerts/index.js'
 import type { App } from '../context.js'
 import { now } from '../db/index.js'
 import { detectCommit, isInfra } from '../detect/index.js'
@@ -9,6 +10,9 @@ import { getOrigin, listOrigins } from '../origins/index.js'
 /** A step the pipeline runs after intake and detection on every tick (the writer queue, M3). */
 export type Stage = (app: App) => Promise<void>
 
+/** No tick has ended well for this long: nothing is detected, written or published. */
+const STALLED_MS = 30 * 60_000
+
 /**
  * The timer (architecture §4): polls origins that are due, detects new commits in order, then runs
  * the later stages. One tick at a time; `nudge` asks for one now. Nothing here invents work: every
@@ -18,17 +22,26 @@ export class Pipeline {
   private timer: NodeJS.Timeout | null = null
   private running = false
   private again = false
+  private lastGood = Date.now()
+  private lastError = ''
   readonly stages: Stage[] = []
 
   constructor(private readonly app: App) {}
 
   start(): void {
     const loop = () => {
+      this.watch()
       void this.tick()
       this.timer = setTimeout(loop, this.app.config.current.writer.tick_s * 1000)
       this.timer.unref?.()
     }
     loop()
+  }
+
+  /** Outside the tick, which cannot report that it fails or hangs itself. */
+  watch(at = Date.now()): void {
+    if (at - this.lastGood > STALLED_MS) openAlert(this.app.db, 'pipeline.stalled', 'The pipeline has stopped', this.running ? 'A tick has not ended. Restart the app.' : this.lastError)
+    else closeAlert(this.app.db, 'pipeline.stalled', 'a tick ended well')
   }
 
   stop(): void {
@@ -61,8 +74,10 @@ export class Pipeline {
         await this.pollDue()
         await this.detectPending()
         for (const stage of this.stages) await stage(this.app)
+        this.lastGood = Date.now()
       } while (this.again)
     } catch (err) {
+      this.lastError = (err as Error).message
       logEvent(this.app.db, { level: 'error', code: 'TICK_FAILED', message: (err as Error).message })
     } finally {
       this.running = false

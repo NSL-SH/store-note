@@ -4,11 +4,12 @@ import { closeAlert } from '../alerts/index.js'
 import { adminMcpSchema, checkSchema, gatherSchema, inferenceSchema, intakeSchema, originSchema, publishSchema, writerSchema } from '../config/index.js'
 import type { App } from '../context.js'
 import { logEvent } from '../events.js'
-import { GitHubError } from '../github/http.js'
+import { GitHubError, forgetTokenExpiry } from '../github/http.js'
 import { syncOrigins } from '../origins/index.js'
 import { ActionError } from '../releases/actions.js'
 import { publishAllReady, publishNow, setArmed, unpublish } from '../publish/index.js'
 import { SETTING, getSetting, masked, setSetting } from '../settings.js'
+import { recheckToken } from '../status/watch.js'
 
 /**
  * Settings and the person-only publishing actions (architecture §8.1). Arming, the token, the
@@ -68,6 +69,9 @@ export function registerSettingsRoutes(f: FastifyInstance, app: App): void {
     const b = z.object({ token: z.string().trim().max(400) }).safeParse(req.body)
     if (!b.success) return reply.code(400).send({ error: 'token is required' })
     app.secrets.setGithubToken(b.data.token || null)
+    forgetTokenExpiry()
+    recheckToken(app)
+    app.kick()
     logEvent(app.db, { level: 'warn', code: 'TOKEN_CHANGED', message: `GitHub token ${b.data.token ? 'replaced' : 'removed'} by ${by(req)}` })
     return { set: !!b.data.token }
   })

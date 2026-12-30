@@ -428,6 +428,22 @@ The bearer is required: generated at first boot, revealed and rotated in Setting
 Alerts are deduplicated conditions with a key, opened and closed by the code that sees the
 condition: `agent.auth`, `agent.unreachable`, `github.token`, `github.rate`, `intake.<origin>.stale`
 (no successful poll for 3 × `poll_min`), `intake.hook-signature`, `intake.history-rewritten`, `ghost.post`.
+
+Free retries (invariant 5) never end in `needs-attention`, so `status/watch.ts` looks at each tick for
+what has gone on too long, and hourly at the token:
+
+| Key | Open while |
+|---|---|
+| `release.stuck` | a release has failed on infrastructure alone (gather, agent) for 3 hours, or a write crashed |
+| `publish.blocked` | armed, and a note's publishing still fails 3 hours after it was written. A note that is held, or ready while disarmed, waits by choice and is not blocked |
+| `detect.blocked` | a commit has waited 3 hours for detection, or detection failed on one in the last 7 days |
+| `github.access` | GitHub refuses the token on a store, or publishing is armed without one |
+| `github.token-expiry` | the token expires within 14 days (GitHub says when on each answer) |
+| `pipeline.stalled` | no tick has ended well for 30 minutes (watched by the timer, outside the tick) |
+
+`intake.hook-signature` and `intake.history-rewritten` tell of an event: they also close by themselves,
+after 24 hours and 7 days without another one.
+
 A release in `needs-attention` is not an alert of its own: the probe counts those releases, and the
 Status page lists them. The agent is probed every 10 minutes and on *Probe now*; `github.rate` opens
 under 5 % of the API budget. `GET /status/health` is open past AppShield and answers `200 {ok: true}`
