@@ -1,9 +1,9 @@
 # Store Note: implementation
 
-**Status: 0.1.0 built, 2026-12-18; not installed yet.** How [architecture.md](architecture.md)
+**Status: installed on yunderalabs since 2026-12-18, publishing since 2026-12-28.** How [architecture.md](architecture.md)
 became code: the stack, the layout, what is taken from the siblings, how one release runs through the
-code, configuration, running it, the milestones and what verified each (§6.1). M0–M5 and the listing
-are built; what is still unverified, and M6, are listed in §6.1.
+code, configuration, running it, the milestones and what verified each (§6.1, as of 0.1.0), and what
+changed since (§6.2, §6.3).
 
 ---
 
@@ -154,7 +154,7 @@ Copy, don't share: the siblings are separate repositories with no common package
 dev compose (Touchstone's lesson):
 
 ```bash
-docker compose -f deploy/dev/docker-compose.yml up -d --build    # UI :5173, API :8090
+docker compose -f deploy/dev/docker-compose.yml up -d --build    # UI + API on :8090
 ```
 
 - **Inference**: point at the yunderalabs Beacon from outside, or at a local claude-code
@@ -193,12 +193,17 @@ are. Then, on the box:
 
 ### Release of Store Note itself
 
-Bump the version in `package.json`, `server/package.json`, `web/package.json`,
-`package-lock.json`, `VERSION` in `server/src/version.ts` (a test keeps the four equal), and the image tag and
-`x-compose-app.version` in `Apps/StoreNote/docker-compose.yml`. Commit `release: X.Y.Z, <what>`,
-tag `vX.Y.Z`, push both; `.github/workflows/docker-publish.yml` builds `ghcr.io/nsl-sh/store-note`
-for amd64 and arm64. CI (`test.yml`): `npm run typecheck`, `npm test`, image build, `deploy/smoke.sh`.
-Commit on `main`, no feature branches.
+Two commits, because the second one deploys (§6.2):
+
+1. Bump the version in `package.json`, `server/package.json`, `web/package.json`, `package-lock.json` and
+   `VERSION` in `server/src/version.ts` (a test keeps `VERSION` and the three `package.json` equal). Commit
+   `release: X.Y.Z, <what>`, tag `vX.Y.Z`, push both; `.github/workflows/docker-publish.yml` runs the
+   gates and builds `ghcr.io/nsl-sh/store-note` for amd64 and arm64.
+2. Once the image is built and the install is authorized, bump the image tag and `x-compose-app.version`
+   in `Apps/StoreNote/docker-compose.yml`. Commit `listing: Store Note X.Y.Z`, push.
+
+The gates: `npm run typecheck`, `npm test`, image build, `deploy/smoke.sh`; `test.yml` runs the same ones on
+other branches and pull requests. Commit on `main`, no feature branches.
 
 ## 6. Milestones
 
@@ -215,6 +220,8 @@ Each ends with its verification; none needs the next to be useful.
 | **M6** Deploy | `Apps/StoreNote` listing, first published image, install on yunderalabs disarmed, webhook on the store | a real push to `Yundera/AppStore` appears within seconds; a few days of ready notes reviewed; the user arms |
 
 ### 6.1 What verified each milestone (0.1.0)
+
+A record of 2026-12-18, before the install: "not yet done" below means at that date.
 
 - **M0**: typecheck and tests green; the image builds and `deploy/smoke.sh` answers
   `{"ok":true,"version":"0.1.0"}`.
